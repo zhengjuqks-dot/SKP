@@ -224,7 +224,7 @@
       margin: 2px 0;
     }
 
-    /* 하단 컨트롤 바 (색상/굵기/뷰 옵션) */
+    /* 하단 컨트롤 바 */
     .bottom-bar {
       position: fixed;
       bottom: max(22px, env(safe-area-inset-bottom));
@@ -491,6 +491,10 @@
       clearTimeout(toastEl._timer);
       toastEl._timer = setTimeout(() => toastEl.classList.remove('show'), 2200);
     }
+
+    // 브라우저 기본 더블클릭/제스처 확대 완전 차단
+    document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+    document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
 
     // ==========================================
     // 2. Three.js 3D 뷰어 초기화
@@ -1008,7 +1012,7 @@
     }
 
     // ==========================================
-    // 6. 필기 모드 중 손가락 터치 -> OrbitControls(3D 뷰 회전/이동/줌) 직접 전달
+    // 6. 필기 모드 중 손가락 터치 -> OrbitControls(3D 뷰 회전/이동/줌) 전달
     // ==========================================
     function forwardTouchToOrbitControls(e) {
       if (currentMode !== 'draw' || !allowFingerViewInDraw) return;
@@ -1039,7 +1043,7 @@
     });
 
     // ==========================================
-    // 7. Apple Pencil 전용 포인터 입력 (액정 더블탭 오작동 제거)
+    // 7. Apple Pencil 전용 포인터 입력 (더블탭 로직 일절 없음)
     // ==========================================
     function selectTool(toolName) {
       currentTool = toolName;
@@ -1047,15 +1051,6 @@
         b.classList.toggle('active', b.dataset.tool === toolName);
       });
     }
-
-    // iPadOS Safari에서 Apple Pencil 2세대 본체 옆면 더블탭 시 시스템 Undo(Cmd+Z)로 전달되는 경우 자동 연동
-    window.addEventListener('keydown', (e) => {
-      if (document.getElementById('dimModal').classList.contains('open')) return;
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        undoLastStroke();
-      }
-    });
 
     // 치수선 입력 모달 처리
     let pendingDimensionStroke = null;
@@ -1098,7 +1093,6 @@
 
     inputOverlay.addEventListener('pointerdown', (e) => {
       if (currentMode !== 'draw') return;
-      // 오직 Apple Pencil('pen')만 필기/지우개 입력으로 처리 (손가락은 3D 뷰 회전/이동용)
       if (e.pointerType !== 'pen') return;
 
       e.preventDefault();
