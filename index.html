@@ -1,1213 +1,915 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <title>iPad 3D SketchUp 뷰어 & Apple Pencil 마크업</title>
-    <!-- Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Google Fonts: Inter & Noto Sans KR -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <!-- Three.js & Loaders (r128) -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/ColladaLoader.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/MTLLoader.js"></script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>iPad 3D Viewer & Apple Pencil Markup</title>
+  <style>
+    :root {
+      --bg-dark: #121418;
+      --panel-bg: rgba(24, 27, 33, 0.88);
+      --border-color: rgba(255, 255, 255, 0.12);
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --text-main: #f3f4f6;
+      --text-muted: #9ca3af;
+    }
 
-    <style>
-        /* 기본 설정 및 iOS Safari 터치/스크롤 방지 최적화 */
-        * {
-            box-sizing: border-box;
-            -webkit-tap-highlight-color: transparent;
-            user-select: none;
-            -webkit-user-select: none;
-        }
-        html, body {
-            margin: 0;
-            padding: 0;
-            width: 100%;
-            height: 100%;
-            overflow: hidden;
-            font-family: 'Inter', 'Noto Sans KR', sans-serif;
-            touch-action: none; /* Safari 바운스 및 기본 제스처 방지 */
-            background-color: #18181b;
-        }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
 
-        /* 3D 캔버스 및 2D 필기 오버레이 레이어 */
-        #webgl-container {
-            position: absolute;
-            inset: 0;
-            width: 100%;
-            height: 100%;
-            z-index: 1;
-        }
-        #annotation-canvas {
-            position: absolute;
-            inset: 0;
-            width: 100%;
-            height: 100%;
-            z-index: 10;
-            touch-action: none;
-        }
-        /* 탐색 모드일 때는 필기 캔버스가 포인터 이벤트를 통과시킴 */
-        #annotation-canvas.passthrough {
-            pointer-events: none;
-        }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Apple SD Gothic Neo", sans-serif;
+      overscroll-behavior: none;
+      touch-action: none;
+    }
 
-        /* 글래스모피즘 패널 스타일 */
-        .glass-panel {
-            background: rgba(24, 24, 27, 0.78);
-            backdrop-filter: blur(16px);
-            -webkit-backdrop-filter: blur(16px);
-            border: 1px solid rgba(255, 255, 255, 0.12);
-            box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.45);
-        }
-        .glass-panel-light {
-            background: rgba(255, 255, 255, 0.85);
-            backdrop-filter: blur(16px);
-            -webkit-backdrop-filter: blur(16px);
-            border: 1px solid rgba(0, 0, 0, 0.08);
-            box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.15);
-        }
+    #viewport-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+    }
 
-        /* 커스텀 슬라이더 */
-        input[type="range"] {
-            -webkit-appearance: none;
-            appearance: none;
-            background: rgba(255, 255, 255, 0.2);
-            height: 6px;
-            border-radius: 999px;
-        }
-        input[type="range"]::-webkit-slider-thumb {
-            -webkit-appearance: none;
-            appearance: none;
-            width: 18px;
-            height: 18px;
-            border-radius: 50%;
-            background: #3b82f6;
-            cursor: pointer;
-            border: 2px solid #ffffff;
-        }
+    #glCanvas, #drawCanvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
 
-        /* 애니메이션 */
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(8px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-        .animate-fade-in {
-            animation: fadeIn 0.2s ease-out forwards;
-        }
-    </style>
+    #glCanvas {
+      z-index: 1;
+      touch-action: none;
+    }
+
+    /* Apple Pencil 필기 레이어: 기본은 3D 탐색을 위해 이벤트 통과 */
+    #drawCanvas {
+      z-index: 2;
+      pointer-events: none;
+      touch-action: none;
+    }
+
+    #drawCanvas.active-draw {
+      pointer-events: auto;
+      cursor: crosshair;
+    }
+
+    /* 상단 메인 툴바 */
+    .top-bar {
+      position: fixed;
+      top: max(12px, env(safe-area-inset-top));
+      left: 12px;
+      right: 12px;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .toolbar-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--panel-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border-color);
+      border-radius: 14px;
+      padding: 6px 8px;
+      pointer-events: auto;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-main);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 12px;
+      border-radius: 9px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      white-space: nowrap;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn.active {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: rgba(255, 255, 255, 0.25);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.18);
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.3);
+    }
+
+    /* 모드 스위처 (3D 탐색 vs Pencil 필기) */
+    .mode-switch {
+      display: flex;
+      background: rgba(0, 0, 0, 0.45);
+      padding: 3px;
+      border-radius: 11px;
+      border: 1px solid var(--border-color);
+    }
+
+    .mode-btn {
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 700;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+
+    .mode-btn.active {
+      background: var(--accent);
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(59, 130, 246, 0.45);
+    }
+
+    /* 하단 필기/뷰 컨트롤 바 */
+    .bottom-bar {
+      position: fixed;
+      bottom: max(14px, env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--panel-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      padding: 8px 12px;
+      max-width: calc(100vw - 24px);
+      overflow-x: auto;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+
+    .color-dot {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.25);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .color-dot.active {
+      transform: scale(1.18);
+      border-color: #ffffff;
+      box-shadow: 0 0 0 2px var(--accent);
+    }
+
+    .divider {
+      width: 1px;
+      height: 22px;
+      background: var(--border-color);
+      flex-shrink: 0;
+    }
+
+    .slider-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    input[type="range"] {
+      width: 72px;
+      accent-color: var(--accent);
+    }
+
+    /* 안내 토스트 및 모달 */
+    #toast {
+      position: fixed;
+      top: 72px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 30;
+      background: rgba(17, 24, 39, 0.92);
+      color: #fff;
+      padding: 8px 16px;
+      border-radius: 20px;
+      font-size: 13px;
+      font-weight: 500;
+      border: 1px solid var(--border-color);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s;
+    }
+
+    #toast.show {
+      opacity: 1;
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(0, 0, 0, 0.72);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-card {
+      background: #1e222b;
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      padding: 22px;
+      max-width: 460px;
+      width: 100%;
+      line-height: 1.55;
+    }
+
+    .modal-card h3 {
+      font-size: 17px;
+      margin-bottom: 10px;
+      color: #fff;
+    }
+
+    .modal-card p {
+      font-size: 13.5px;
+      color: #d1d5db;
+      margin-bottom: 10px;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+  </style>
+
+  <!-- Three.js & Loaders -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/ColladaLoader.js"></script>
 </head>
-<body class="text-zinc-100 antialiased">
+<body>
 
-    <!-- 3D 렌더링 컨테이너 -->
-    <div id="webgl-container"></div>
+  <div id="viewport-container">
+    <canvas id="glCanvas"></canvas>
+    <canvas id="drawCanvas"></canvas>
+  </div>
 
-    <!-- Apple Pencil 2D 필기 오버레이 캔버스 -->
-    <canvas id="annotation-canvas" class="passthrough"></canvas>
-
-    <!-- 상단 플로팅 헤더 바 -->
-    <header class="fixed top-4 left-4 right-4 z-30 flex flex-wrap items-center justify-between gap-3 pointer-events-none">
-        
-        <!-- 좌측: 브랜드 & 파일 불러오기 -->
-        <div class="glass-panel rounded-2xl p-2 flex items-center gap-2 pointer-events-auto">
-            <div class="flex items-center gap-2 px-2">
-                <div class="w-8 h-8 rounded-xl bg-blue-600 flex items-center justify-center shadow-inner">
-                    <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
-                    </svg>
-                </div>
-                <div class="hidden sm:block">
-                    <h1 class="text-sm font-bold tracking-tight leading-none">ArchView 3D</h1>
-                    <span class="text-[11px] text-zinc-400">iPad & Pencil Studio</span>
-                </div>
-            </div>
-
-            <div class="h-6 w-[1px] bg-zinc-700 mx-1"></div>
-
-            <!-- 파일 업로드 버튼 -->
-            <label for="model-upload" class="cursor-pointer bg-zinc-800 hover:bg-zinc-700 active:scale-95 transition-all text-xs sm:text-sm font-medium px-3.5 py-2.5 rounded-xl flex items-center gap-2 border border-zinc-700">
-                <svg class="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
-                </svg>
-                <span>모델 열기</span>
-            </label>
-            <input type="file" id="model-upload" accept="*/*" multiple class="hidden">
-
-            <!-- 샘플 모델 리셋 & 안내 도움말 버튼 -->
-            <button id="btn-sample-model" title="샘플 건축 모델 불러오기" class="p-2.5 rounded-xl bg-zinc-800/80 hover:bg-zinc-700 active:scale-95 transition text-zinc-300 border border-zinc-700/70">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
-                </svg>
-            </button>
-            <button id="btn-help" title="스케치업 파일 내보내기 가이드" class="p-2.5 rounded-xl bg-zinc-800/80 hover:bg-zinc-700 active:scale-95 transition text-amber-400 border border-zinc-700/70">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                </svg>
-            </button>
-        </div>
-
-        <!-- 중앙: 핵심 모드 전환 스위치 (3D 탐색 vs Apple Pencil 필기) -->
-        <div class="glass-panel rounded-2xl p-1.5 flex items-center gap-1 pointer-events-auto shadow-xl">
-            <button id="mode-view-btn" class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all bg-blue-600 text-white shadow-md">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5M7.188 2.239l.777 2.897M5.136 7.965l-2.898-.777M13.95 4.05l-2.122 2.122m-5.657 5.656l-2.12 2.122"/>
-                </svg>
-                <span>3D 탐색</span>
-            </button>
-            <button id="mode-draw-btn" class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all text-zinc-300 hover:text-white hover:bg-zinc-800">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/>
-                </svg>
-                <span>Pencil 필기</span>
-            </button>
-        </div>
-
-        <!-- 우측: 렌더링 설정 및 PNG 캡처 저장 -->
-        <div class="glass-panel rounded-2xl p-2 flex items-center gap-2 pointer-events-auto">
-            <button id="btn-render-settings" class="p-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 active:scale-95 transition text-zinc-200 flex items-center gap-1.5 text-xs sm:text-sm font-medium border border-zinc-700">
-                <svg class="w-4 h-4 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/>
-                </svg>
-                <span class="hidden md:inline">화면 설정</span>
-            </button>
-
-            <button id="btn-export-png" class="bg-emerald-600 hover:bg-emerald-500 active:scale-95 transition text-white text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl flex items-center gap-2 shadow-md">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/>
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/>
-                </svg>
-                <span>스냅샷 저장</span>
-            </button>
-        </div>
-    </header>
-
-    <!-- 렌더링 설정 드롭다운 팝오버 -->
-    <div id="render-settings-panel" class="hidden fixed top-20 right-4 z-30 glass-panel rounded-2xl p-4 w-72 animate-fade-in space-y-4">
-        <div class="flex items-center justify-between border-b border-zinc-700/80 pb-2">
-            <span class="text-sm font-semibold">3D 뷰어 렌더링 설정</span>
-            <button id="close-render-settings" class="text-zinc-400 hover:text-white p-1">✕</button>
-        </div>
-
-        <!-- 와이어프레임 토글 -->
-        <div class="flex items-center justify-between">
-            <span class="text-xs text-zinc-300">와이어프레임 모드</span>
-            <button id="toggle-wireframe" class="w-12 h-6 rounded-full bg-zinc-700 relative transition-colors p-0.5">
-                <span id="wireframe-dot" class="block w-5 h-5 rounded-full bg-white transition-transform transform translate-x-0"></span>
-            </button>
-        </div>
-
-        <!-- 그림자 토글 -->
-        <div class="flex items-center justify-between">
-            <span class="text-xs text-zinc-300">실시간 그림자</span>
-            <button id="toggle-shadows" class="w-12 h-6 rounded-full bg-blue-600 relative transition-colors p-0.5">
-                <span id="shadows-dot" class="block w-5 h-5 rounded-full bg-white transition-transform transform translate-x-6"></span>
-            </button>
-        </div>
-
-        <!-- 조명 밝기 -->
-        <div class="space-y-1.5">
-            <div class="flex justify-between text-xs">
-                <span class="text-zinc-300">조명 밝기</span>
-                <span id="light-val-label" class="text-blue-400 font-medium">1.2</span>
-            </div>
-            <input type="range" id="light-intensity" min="0.2" max="2.5" step="0.1" value="1.2" class="w-full">
-        </div>
-
-        <!-- 배경색 선택 -->
-        <div class="space-y-2">
-            <span class="text-xs text-zinc-300 block">배경 테마</span>
-            <div class="grid grid-cols-4 gap-2">
-                <button data-bg="#18181b" class="bg-preset h-8 rounded-lg bg-zinc-900 border-2 border-blue-500" title="다크 스튜디오"></button>
-                <button data-bg="#334155" class="bg-preset h-8 rounded-lg bg-slate-700 border border-zinc-600" title="슬레이트 블루"></button>
-                <button data-bg="#e2e8f0" class="bg-preset h-8 rounded-lg bg-slate-200 border border-zinc-400" title="라이트 그레이"></button>
-                <button data-bg="#ffffff" class="bg-preset h-8 rounded-lg bg-white border border-zinc-300" title="퓨어 화이트"></button>
-            </div>
-        </div>
+  <!-- 상단 툴바 -->
+  <div class="top-bar">
+    <div class="toolbar-group">
+      <label class="btn btn-primary" for="modelInput">📂 모델 열기</label>
+      <input type="file" id="modelInput" accept=".glb,.gltf,.obj,.stl,.dae,.skp" style="display:none" />
+      <button class="btn" id="btnSample">샘플 복원</button>
     </div>
 
-    <!-- 하단 플로팅 툴바 1: 3D 탐색 모드 뷰 프리셋 -->
-    <div id="view-toolbar" class="fixed bottom-6 left-1/2 transform -translate-x-1/2 z-30 glass-panel rounded-2xl p-2 flex items-center gap-1.5 sm:gap-2 max-w-[95vw] overflow-x-auto">
-        <button data-view="iso" class="view-preset-btn px-3.5 py-2.5 rounded-xl text-xs font-medium bg-zinc-800 hover:bg-zinc-700 active:scale-95 transition whitespace-nowrap border border-zinc-700/60">등각뷰 (ISO)</button>
-        <button data-view="top" class="view-preset-btn px-3.5 py-2.5 rounded-xl text-xs font-medium bg-zinc-800 hover:bg-zinc-700 active:scale-95 transition whitespace-nowrap border border-zinc-700/60">평면 (Top)</button>
-        <button data-view="front" class="view-preset-btn px-3.5 py-2.5 rounded-xl text-xs font-medium bg-zinc-800 hover:bg-zinc-700 active:scale-95 transition whitespace-nowrap border border-zinc-700/60">정면 (Front)</button>
-        <button data-view="side" class="view-preset-btn px-3.5 py-2.5 rounded-xl text-xs font-medium bg-zinc-800 hover:bg-zinc-700 active:scale-95 transition whitespace-nowrap border border-zinc-700/60">측면 (Side)</button>
-        <div class="h-6 w-[1px] bg-zinc-700 mx-0.5"></div>
-        <button data-view="reset" class="view-preset-btn px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-blue-600/20 text-blue-400 hover:bg-blue-600/30 active:scale-95 transition whitespace-nowrap border border-blue-500/30">전체 맞추기</button>
+    <div class="toolbar-group">
+      <div class="mode-switch">
+        <button class="mode-btn active" id="modeOrbit">🧊 3D 탐색</button>
+        <button class="mode-btn" id="modeDraw">✏️ Pencil 필기</button>
+      </div>
     </div>
 
-    <!-- 하단 플로팅 툴바 2: Apple Pencil 필기 도구 팔레트 (필기 모드 활성화 시 표시) -->
-    <div id="draw-toolbar" class="hidden fixed bottom-5 left-1/2 transform -translate-x-1/2 z-30 glass-panel rounded-3xl p-2.5 flex flex-wrap items-center justify-center gap-2 max-w-[96vw] animate-fade-in">
-        
-        <!-- 그리기 도구 선택 -->
-        <div class="flex items-center gap-1 bg-zinc-900/80 p-1 rounded-2xl border border-zinc-800">
-            <button data-tool="pen" class="tool-btn p-2.5 rounded-xl bg-blue-600 text-white transition" title="자유 펜 (필압 감지)">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
-            </button>
-            <button data-tool="highlighter" class="tool-btn p-2.5 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 transition" title="형광펜 마커">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-            </button>
-            <button data-tool="line" class="tool-btn p-2.5 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 transition" title="직선 (치수선)">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 20L20 4"/></svg>
-            </button>
-            <button data-tool="arrow" class="tool-btn p-2.5 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 transition" title="지시 화살표">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
-            </button>
-            <button data-tool="rect" class="tool-btn p-2.5 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 transition" title="사각형 영역 표시">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" stroke-width="2"/></svg>
-            </button>
-            <button data-tool="eraser" class="tool-btn p-2.5 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 transition" title="지우개">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-            </button>
-        </div>
+    <div class="toolbar-group">
+      <button class="btn" id="btnWireframe">와이어</button>
+      <button class="btn" id="btnBgToggle">배경</button>
+      <button class="btn btn-primary" id="btnSnapshot">📸 스냅샷</button>
+    </div>
+  </div>
 
-        <!-- 색상 팔레트 -->
-        <div class="flex items-center gap-1.5 bg-zinc-900/80 px-2.5 py-2 rounded-2xl border border-zinc-800">
-            <button data-color="#ef4444" class="color-btn w-7 h-7 rounded-full bg-red-500 ring-2 ring-white scale-110 transition-transform" title="빨강"></button>
-            <button data-color="#3b82f6" class="color-btn w-7 h-7 rounded-full bg-blue-500 transition-transform" title="파랑"></button>
-            <button data-color="#10b981" class="color-btn w-7 h-7 rounded-full bg-emerald-500 transition-transform" title="초록"></button>
-            <button data-color="#f59e0b" class="color-btn w-7 h-7 rounded-full bg-amber-400 transition-transform" title="노랑"></button>
-            <button data-color="#ffffff" class="color-btn w-7 h-7 rounded-full bg-white transition-transform" title="흰색"></button>
-            <button data-color="#18181b" class="color-btn w-7 h-7 rounded-full bg-zinc-950 border border-zinc-600 transition-transform" title="검정"></button>
-        </div>
+  <!-- 하단 3D 뷰 프리셋 바 (3D 탐색 모드용) -->
+  <div class="bottom-bar" id="viewToolbar">
+    <button class="btn" data-view="iso">ISO 등각</button>
+    <button class="btn" data-view="top">TOP 평면</button>
+    <button class="btn" data-view="front">FRONT 정면</button>
+    <button class="btn" data-view="side">SIDE 측면</button>
+    <div class="divider"></div>
+    <button class="btn" id="btnFit">화면 맞춤</button>
+  </div>
 
-        <!-- 펜 굵기 조절 -->
-        <div class="flex items-center gap-2 bg-zinc-900/80 px-3 py-2 rounded-2xl border border-zinc-800">
-            <span class="w-1.5 h-1.5 rounded-full bg-zinc-400"></span>
-            <input type="range" id="brush-size" min="2" max="24" value="4" class="w-20 sm:w-24">
-            <span class="w-3.5 h-3.5 rounded-full bg-zinc-400"></span>
-        </div>
+  <!-- 하단 Pencil 필기 툴바 (Pencil 필기 모드용) -->
+  <div class="bottom-bar hidden" id="drawToolbar">
+    <button class="btn active" data-tool="pen">펜</button>
+    <button class="btn" data-tool="marker">형광펜</button>
+    <button class="btn" data-tool="line">직선</button>
+    <button class="btn" data-tool="arrow">화살표</button>
+    <button class="btn" data-tool="rect">사각형</button>
+    <button class="btn" data-tool="eraser">지우개</button>
 
-        <!-- 팜 리젝션(Apple Pencil 전용 모드) & 실행 취소/지우기 -->
-        <div class="flex items-center gap-1 bg-zinc-900/80 p-1 rounded-2xl border border-zinc-800">
-            <button id="btn-pencil-only" class="px-2.5 py-2 rounded-xl text-xs font-medium bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1 transition" title="활성화 시 Apple Pencil만 필기되고 손가락 터치는 무시됩니다">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"/></svg>
-                <span id="pencil-only-text">Pencil 전용</span>
-            </button>
-            <button id="btn-undo" class="p-2.5 rounded-xl text-zinc-300 hover:bg-zinc-800 active:scale-95 transition" title="실행 취소 (Undo)">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/></svg>
-            </button>
-            <button id="btn-redo" class="p-2.5 rounded-xl text-zinc-300 hover:bg-zinc-800 active:scale-95 transition" title="다시 실행 (Redo)">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 10h-10a8 8 0 00-8 8v2M21 10l-6 6m6-6l-6-6"/></svg>
-            </button>
-            <button id="btn-clear-canvas" class="p-2.5 rounded-xl text-red-400 hover:bg-red-500/20 active:scale-95 transition" title="필기 전체 지우기">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-            </button>
-        </div>
+    <div class="divider"></div>
+
+    <div class="color-dot active" data-color="#ff3b30" style="background:#ff3b30;"></div>
+    <div class="color-dot" data-color="#ffcc00" style="background:#ffcc00;"></div>
+    <div class="color-dot" data-color="#34c759" style="background:#34c759;"></div>
+    <div class="color-dot" data-color="#38bdf8" style="background:#38bdf8;"></div>
+    <div class="color-dot" data-color="#ffffff" style="background:#ffffff;"></div>
+
+    <div class="divider"></div>
+
+    <div class="slider-wrap">
+      <span>굵기</span>
+      <input type="range" id="strokeWidth" min="1" max="20" value="3" />
     </div>
 
-    <!-- 스케치업 파일 안내 모달 -->
-    <div id="help-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-        <div class="glass-panel rounded-3xl max-w-md w-full p-6 space-y-4 animate-fade-in border border-zinc-700">
-            <div class="flex items-center justify-between">
-                <h2 class="text-lg font-bold text-white flex items-center gap-2">
-                    <span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
-                    SketchUp 파일 불러오기 안내
-                </h2>
-                <button id="close-help-modal" class="text-zinc-400 hover:text-white p-1.5 rounded-lg bg-zinc-800">✕</button>
-            </div>
-            <div class="text-sm text-zinc-300 space-y-3 leading-relaxed">
-                <p>
-                    스케치업 원본 <code class="bg-zinc-800 px-1.5 py-0.5 rounded text-amber-400">.skp</code> 파일은 독점 바이너리 포맷이므로 웹 브라우저에서 직접 열 수 없습니다.
-                </p>
-                <div class="bg-zinc-900/90 p-3.5 rounded-2xl border border-zinc-800 space-y-2">
-                    <p class="font-semibold text-blue-400 text-xs uppercase tracking-wider">SketchUp 내보내기(Export) 권장 방법</p>
-                    <ol class="list-decimal list-inside text-xs space-y-1.5 text-zinc-300">
-                        <li>SketchUp 상단 메뉴에서 <strong>파일(File) &gt; 내보내기(Export) &gt; 3D 모델</strong>을 선택합니다.</li>
-                        <li>파일 형식을 <strong>OBJ</strong> 또는 <strong>DAE(Collada)</strong>로 저장합니다. (GLB/glTF가 목록에 있으면 그것이 가장 좋습니다.)</li>
-                        <li>저장된 <strong>.obj + .mtl + 텍스처 이미지</strong>를 모두 아이패드(AirDrop, iCloud Drive 등)로 옮긴 후 <strong>[모델 열기]</strong>에서 파일들을 <strong>한 번에 같이 선택</strong>합니다.</li>
-                    </ol>
-                </div>
-                <p class="text-xs text-zinc-400">
-                    * <strong>Pencil 전용 모드</strong>를 켜면 화면에 손바닥을 대고 Apple Pencil로 정밀하게 치수나 수정 사항을 필기할 수 있습니다.
-                </p>
-            </div>
-            <button id="confirm-help-modal" class="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-sm text-white transition">확인했습니다</button>
-        </div>
+    <div class="divider"></div>
+
+    <button class="btn active" id="btnPencilOnly" title="손바닥 및 손가락 터치 무시">Pencil 전용 ON</button>
+    <button class="btn" id="btnUndo">↩</button>
+    <button class="btn btn-danger" id="btnClear">전체 지움</button>
+  </div>
+
+  <div id="toast"></div>
+
+  <!-- .skp 안내 모달 -->
+  <div class="modal-backdrop" id="skpModal">
+    <div class="modal-card">
+      <h3>SketchUp (.skp) 변환 안내</h3>
+      <p>웹 브라우저에서는 보안 및 엔진 구조상 원본 <b>.skp</b> 바이너리 파일을 직접 열 수 없습니다.</p>
+      <p>SketchUp 상단 메뉴에서 <b>[파일 → 내보내기 → 3D 모델]</b>을 선택한 뒤 <b>.glb</b>, <b>.gltf</b>, <b>.obj</b>, 또는 <b>.dae</b> 형식으로 저장한 파일을 불러와 주세요.</p>
+      <div style="text-align:right; margin-top:14px;">
+        <button class="btn btn-primary" id="closeSkpModal">확인</button>
+      </div>
     </div>
+  </div>
 
-    <!-- 상단 알림 토스트 메시지 -->
-    <div id="toast-message" class="fixed top-20 left-1/2 transform -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-opacity duration-300">
-        <div class="glass-panel px-4 py-2.5 rounded-full text-xs sm:text-sm font-medium text-white shadow-lg flex items-center gap-2 border border-zinc-600">
-            <span id="toast-dot" class="w-2 h-2 rounded-full bg-blue-400"></span>
-            <span id="toast-text">알림 메시지</span>
-        </div>
-    </div>
+  <script>
+    // ==========================================
+    // 1. 공통 유틸리티 및 상태 관리
+    // ==========================================
+    const glCanvas = document.getElementById('glCanvas');
+    const drawCanvas = document.getElementById('drawCanvas');
+    const ctx = drawCanvas.getContext('2d', { desynchronized: true });
+    const toastEl = document.getElementById('toast');
 
-    <script>
-        /**
-         * ============================================================================
-         * 1. 전역 상태 관리 (Application State)
-         * ============================================================================
-         */
-        const AppState = {
-            mode: 'view', // 'view' (3D 탐색) | 'draw' (Apple Pencil 필기)
-            tool: 'pen',  // 'pen' | 'highlighter' | 'line' | 'arrow' | 'rect' | 'eraser'
-            color: '#ef4444',
-            brushSize: 4,
-            pencilOnly: true, // true: Apple Pencil(pen) 입력만 필기 허용 (팜 리젝션)
-            wireframe: false,
-            shadows: true,
-            bgColor: '#18181b',
-            isDrawing: false,
-            startX: 0,
-            startY: 0,
-            lastX: 0,
-            lastY: 0,
-            history: [],
-            historyStep: -1
-        };
+    let currentMode = 'orbit'; // 'orbit' | 'draw'
+    let pencilOnly = true;
+    let currentTool = 'pen'; // 'pen' | 'marker' | 'line' | 'arrow' | 'rect' | 'eraser'
+    let currentColor = '#ff3b30';
+    let baseLineWidth = 3;
+    let darkBg = true;
+    let wireframeMode = false;
 
-        // 알림 토스트 유틸리티 (alert 대체)
-        let toastTimer = null;
-        function showToast(message, type = 'info') {
-            const toast = document.getElementById('toast-message');
-            const text = document.getElementById('toast-text');
-            const dot = document.getElementById('toast-dot');
-            
-            text.textContent = message;
-            dot.className = 'w-2 h-2 rounded-full ' + (
-                type === 'error' ? 'bg-red-400' :
-                type === 'success' ? 'bg-emerald-400' : 'bg-blue-400'
-            );
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      clearTimeout(toastEl._timer);
+      toastEl._timer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+    }
 
-            toast.classList.remove('opacity-0');
-            toast.classList.add('opacity-100');
+    // ==========================================
+    // 2. Three.js 3D 뷰어 초기화
+    // ==========================================
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x121418);
 
-            clearTimeout(toastTimer);
-            toastTimer = setTimeout(() => {
-                toast.classList.remove('opacity-100');
-                toast.classList.add('opacity-0');
-            }, 3000);
-        }
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 2000);
+    camera.position.set(12, 10, 14);
 
-        /**
-         * ============================================================================
-         * 2. Three.js 3D 뷰어 엔진 초기화
-         * ============================================================================
-         */
-        let scene, camera, renderer, controls;
-        let ambientLight, dirLight, fillLight;
-        let currentModelGroup = null;
-        let gridHelper = null;
+    const renderer = new THREE.WebGLRenderer({
+      canvas: glCanvas,
+      antialias: true,
+      preserveDrawingBuffer: true
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
 
-        function initThreeJS() {
-            const container = document.getElementById('webgl-container');
+    const controls = new THREE.OrbitControls(camera, glCanvas);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.screenSpacePanning = true;
 
-            // 씬 생성
-            scene = new THREE.Scene();
-            scene.background = new THREE.Color(AppState.bgColor);
+    // 조명 설정
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444455, 0.85);
+    hemiLight.position.set(0, 50, 0);
+    scene.add(hemiLight);
 
-            // 카메라 설정
-            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
-            camera.position.set(14, 11, 14);
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+    dirLight.position.set(15, 25, 18);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
 
-            // 렌더러 설정 (스냅샷 캡처를 위해 preserveDrawingBuffer: true 필수)
-            renderer = new THREE.WebGLRenderer({
-                antialias: true,
-                preserveDrawingBuffer: true,
-                powerPreference: "high-performance"
-            });
-            renderer.setSize(window.innerWidth, window.innerHeight);
-            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-            renderer.shadowMap.enabled = true;
-            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-            renderer.outputEncoding = THREE.sRGBEncoding;
-            container.appendChild(renderer.domElement);
+    // 바닥 그리드
+    const gridHelper = new THREE.GridHelper(30, 30, 0x3b82f6, 0x2a2f3a);
+    scene.add(gridHelper);
 
-            // OrbitControls (iPad 터치 제스처 최적화)
-            controls = new THREE.OrbitControls(camera, renderer.domElement);
-            controls.enableDamping = true;
-            controls.dampingFactor = 0.07;
-            controls.screenSpacePanning = true;
-            controls.maxPolarAngle = Math.PI * 0.95;
-            controls.touches = {
-                ONE: THREE.TOUCH.ROTATE,
-                TWO: THREE.TOUCH.DOLLY_PAN
-            };
+    let activeModel = null;
 
-            // 조명 설정 (건축 스튜디오 스타일)
-            ambientLight = new THREE.AmbientLight(0xffffff, 0.65);
-            scene.add(ambientLight);
+    function clearActiveModel() {
+      if (activeModel) {
+        scene.remove(activeModel);
+        activeModel = null;
+      }
+    }
 
-            dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
-            dirLight.position.set(15, 25, 18);
-            dirLight.castShadow = true;
-            dirLight.shadow.mapSize.width = 2048;
-            dirLight.shadow.mapSize.height = 2048;
-            dirLight.shadow.camera.near = 1;
-            dirLight.shadow.camera.far = 80;
-            const d = 18;
-            dirLight.shadow.camera.left = -d;
-            dirLight.shadow.camera.right = d;
-            dirLight.shadow.camera.top = d;
-            dirLight.shadow.camera.bottom = -d;
-            dirLight.shadow.bias = -0.0005;
-            scene.add(dirLight);
+    // 기본 건축/공간 샘플 모델 생성
+    function loadSampleModel() {
+      clearActiveModel();
+      const group = new THREE.Group();
 
-            fillLight = new THREE.DirectionalLight(0xdbeafe, 0.45);
-            fillLight.position.set(-15, 10, -15);
-            scene.add(fillLight);
+      const floorMat = new THREE.MeshStandardMaterial({ color: 0x374151, roughness: 0.8 });
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.6 });
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.5 });
+      const glassMat = new THREE.MeshPhysicalMaterial({
+        color: 0x60a5fa,
+        transparent: true,
+        opacity: 0.38,
+        roughness: 0.1
+      });
 
-            // 바닥 그리드 헬퍼
-            gridHelper = new THREE.GridHelper(30, 30, 0x52525b, 0x27272a);
-            scene.add(gridHelper);
+      // 바닥 슬래브
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(10, 0.3, 8), floorMat);
+      slab.position.y = 0.15;
+      slab.receiveShadow = true;
+      group.add(slab);
 
-            // 기본 건축/인테리어 샘플 모델 로드
-            loadDefaultArchitecturalSample();
-        }
+      // 뒷벽 & 좌측벽
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(10, 3.4, 0.25), wallMat);
+      backWall.position.set(0, 1.85, -3.875);
+      backWall.castShadow = true;
+      backWall.receiveShadow = true;
+      group.add(backWall);
 
-        /**
-         * 스케치업 스타일의 기본 모던 건축/인테리어 샘플 모델 생성
-         */
-        function loadDefaultArchitecturalSample() {
-            clearCurrentModel();
-            const group = new THREE.Group();
+      const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.25, 3.4, 8), wallMat);
+      leftWall.position.set(-4.875, 1.85, 0);
+      leftWall.castShadow = true;
+      leftWall.receiveShadow = true;
+      group.add(leftWall);
 
-            // 재질 정의
-            const concreteMat = new THREE.MeshStandardMaterial({ color: 0xd4d4d8, roughness: 0.75, metalness: 0.05 });
-            const woodMat = new THREE.MeshStandardMaterial({ color: 0xb47b49, roughness: 0.55, metalness: 0.05 });
-            const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.3, metalness: 0.7 });
-            const glassMat = new THREE.MeshPhysicalMaterial({
-                color: 0x93c5fd,
-                transparent: true,
-                opacity: 0.35,
-                roughness: 0.1,
-                metalness: 0.1
-            });
-            const accentMat = new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.4 });
+      // 작업 테이블 / 아일랜드 카운터
+      const counter = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.9, 1.2), woodMat);
+      counter.position.set(-1.2, 0.75, -1.2);
+      counter.castShadow = true;
+      group.add(counter);
 
-            // 1. 건축 대지 슬래브 (Base Slab)
-            const slab = new THREE.Mesh(new THREE.BoxGeometry(12, 0.4, 10), concreteMat);
-            slab.position.set(0, 0.2, 0);
-            slab.receiveShadow = true;
-            slab.castShadow = true;
-            group.add(slab);
+      // 전면 유리 파티션
+      const partition = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.6, 4.2), glassMat);
+      partition.position.set(1.8, 1.6, 0.5);
+      group.add(partition);
 
-            // 2. 우드 데크 테라스
-            const deck = new THREE.Mesh(new THREE.BoxGeometry(5, 0.15, 8.5), woodMat);
-            deck.position.set(2.8, 0.47, 0);
-            deck.receiveShadow = true;
-            group.add(deck);
+      activeModel = group;
+      scene.add(activeModel);
+      fitCameraToModel();
+      showToast('기본 건축 샘플 모델이 로드되었습니다');
+    }
 
-            // 3. 메인 좌측 볼륨 (2층 높이 모던 매스)
-            const mainWallBack = new THREE.Mesh(new THREE.BoxGeometry(5.5, 4.2, 0.4), concreteMat);
-            mainWallBack.position.set(-2.5, 2.5, -4);
-            mainWallBack.castShadow = true;
-            mainWallBack.receiveShadow = true;
-            group.add(mainWallBack);
+    function fitCameraToModel(viewType = 'iso') {
+      if (!activeModel) return;
+      const box = new THREE.Box3().setFromObject(activeModel);
+      const center = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z, 2);
+      const dist = maxDim * 1.65;
 
-            const mainWallLeft = new THREE.Mesh(new THREE.BoxGeometry(0.4, 4.2, 8.4), concreteMat);
-            mainWallLeft.position.set(-5.05, 2.5, 0);
-            mainWallLeft.castShadow = true;
-            mainWallLeft.receiveShadow = true;
-            group.add(mainWallLeft);
+      controls.target.copy(center);
 
-            // 4. 캔틸레버 2층 지붕 슬래브
-            const roof = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.45, 9.2), concreteMat);
-            roof.position.set(0.2, 4.8, 0);
-            roof.castShadow = true;
-            roof.receiveShadow = true;
-            group.add(roof);
+      if (viewType === 'top') {
+        camera.position.set(center.x, center.y + dist * 1.2, center.z + 0.01);
+      } else if (viewType === 'front') {
+        camera.position.set(center.x, center.y + maxDim * 0.2, center.z + dist);
+      } else if (viewType === 'side') {
+        camera.position.set(center.x + dist, center.y + maxDim * 0.2, center.z);
+      } else {
+        camera.position.set(center.x + dist * 0.85, center.y + dist * 0.7, center.z + dist * 0.85);
+      }
+      camera.lookAt(center);
+      controls.update();
+    }
 
-            // 5. 우측 우드 루버 및 스틸 기둥
-            const pillar1 = new THREE.Mesh(new THREE.BoxGeometry(0.25, 4.2, 0.25), darkMetalMat);
-            pillar1.position.set(4.8, 2.5, 4.0);
-            pillar1.castShadow = true;
-            group.add(pillar1);
+    // ==========================================
+    // 3. 3D 파일 업로드 로더 (.glb, .gltf, .obj, .stl, .dae)
+    // ==========================================
+    document.getElementById('modelInput').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
 
-            const pillar2 = new THREE.Mesh(new THREE.BoxGeometry(0.25, 4.2, 0.25), darkMetalMat);
-            pillar2.position.set(4.8, 2.5, -4.0);
-            pillar2.castShadow = true;
-            group.add(pillar2);
+      const ext = file.name.split('.').pop().toLowerCase();
+      if (ext === 'skp') {
+        document.getElementById('skpModal').classList.add('open');
+        e.target.value = '';
+        return;
+      }
 
-            // 수직 우드 루버 (디자인 포인트)
-            for (let z = -3.2; z <= 1.2; z += 0.55) {
-                const louver = new THREE.Mesh(new THREE.BoxGeometry(0.12, 4.2, 0.25), woodMat);
-                louver.position.set(4.8, 2.5, z);
-                louver.castShadow = true;
-                group.add(louver);
+      const url = URL.createObjectURL(file);
+      const onLoaded = (obj) => {
+        clearActiveModel();
+        obj.traverse((child) => {
+          if (child.isMesh) {
+            child.castShadow = true;
+            child.receiveShadow = true;
+            if (!child.material) {
+              child.material = new THREE.MeshStandardMaterial({ color: 0xd1d5db });
             }
+          }
+        });
+        activeModel = obj;
+        scene.add(activeModel);
+        fitCameraToModel('iso');
+        showToast(`로드 완료: ${file.name}`);
+        URL.revokeObjectURL(url);
+      };
 
-            // 6. 통유리 커튼월
-            const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(5.2, 4.0, 0.08), glassMat);
-            frontGlass.position.set(-2.4, 2.4, 3.8);
-            group.add(frontGlass);
+      if (ext === 'glb' || ext === 'gltf') {
+        new THREE.GLTFLoader().load(url, (gltf) => onLoaded(gltf.scene));
+      } else if (ext === 'obj') {
+        new THREE.OBJLoader().load(url, (obj) => onLoaded(obj));
+      } else if (ext === 'stl') {
+        new THREE.STLLoader().load(url, (geo) => {
+          const mat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.5 });
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.rotation.x = -Math.PI / 2;
+          onLoaded(mesh);
+        });
+      } else if (ext === 'dae') {
+        new THREE.ColladaLoader().load(url, (collada) => onLoaded(collada.scene));
+      } else {
+        showToast('지원하지 않는 파일 형식입니다.');
+      }
 
-            // 7. 인테리어 가구 (테이블 & 포인트 체어)
-            const tableTop = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.12, 1.1), woodMat);
-            tableTop.position.set(-2.2, 1.25, 0.5);
-            tableTop.castShadow = true;
-            group.add(tableTop);
+      e.target.value = '';
+    });
 
-            const tableLeg = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.8, 0.6), darkMetalMat);
-            tableLeg.position.set(-2.2, 0.8, 0.5);
-            group.add(tableLeg);
+    document.getElementById('closeSkpModal').addEventListener('click', () => {
+      document.getElementById('skpModal').classList.remove('open');
+    });
 
-            const sofa = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.65, 1.0), accentMat);
-            sofa.position.set(-2.2, 0.72, -1.6);
-            sofa.castShadow = true;
-            group.add(sofa);
+    // ==========================================
+    // 4. Apple Pencil 필기 캔버스 (iPadOS 먹통 완벽 방어)
+    // ==========================================
+    let isDrawing = false;
+    let activePointerId = null;
+    let startX = 0, startY = 0;
+    let lastX = 0, lastY = 0;
+    let snapshotBeforeShape = null;
+    const undoStack = [];
 
-            currentModelGroup = group;
-            scene.add(currentModelGroup);
-            applyWireframeState();
-            fitCameraToModel(currentModelGroup);
-            showToast('모던 건축 샘플 모델이 로드되었습니다.');
+    function resizeDrawCanvas() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const tempCanvas = document.createElement('canvas');
+      tempCanvas.width = drawCanvas.width;
+      tempCanvas.height = drawCanvas.height;
+      if (drawCanvas.width > 0 && drawCanvas.height > 0) {
+        tempCanvas.getContext('2d').drawImage(drawCanvas, 0, 0);
+      }
+
+      drawCanvas.width = window.innerWidth * dpr;
+      drawCanvas.height = window.innerHeight * dpr;
+      drawCanvas.style.width = window.innerWidth + 'px';
+      drawCanvas.style.height = window.innerHeight + 'px';
+
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.scale(dpr, dpr);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      if (tempCanvas.width > 0 && tempCanvas.height > 0) {
+        ctx.drawImage(tempCanvas, 0, 0, window.innerWidth, window.innerHeight);
+      }
+    }
+
+    function saveUndoState() {
+      if (undoStack.length >= 25) undoStack.shift();
+      undoStack.push(ctx.getImageData(0, 0, drawCanvas.width, drawCanvas.height));
+    }
+
+    function getCanvasCoords(e) {
+      const rect = drawCanvas.getBoundingClientRect();
+      return {
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top
+      };
+    }
+
+    function drawArrowHead(fromX, fromY, toX, toY, width) {
+      const headLen = Math.max(12, width * 4);
+      const angle = Math.atan2(toY - fromY, toX - fromX);
+      ctx.beginPath();
+      ctx.moveTo(toX, toY);
+      ctx.lineTo(
+        toX - headLen * Math.cos(angle - Math.PI / 6),
+        toY - headLen * Math.sin(angle - Math.PI / 6)
+      );
+      ctx.moveTo(toX, toY);
+      ctx.lineTo(
+        toX - headLen * Math.cos(angle + Math.PI / 6),
+        toY - headLen * Math.sin(angle + Math.PI / 6)
+      );
+      ctx.stroke();
+    }
+
+    // [핵심 수정 1] iPadOS Safari의 스크롤·바운스·스크리블 제스처 개입 원천 차단
+    ['touchstart', 'touchmove', 'touchend'].forEach((evtName) => {
+      drawCanvas.addEventListener(evtName, (e) => {
+        if (currentMode === 'draw') {
+          e.preventDefault();
         }
+      }, { passive: false });
+    });
 
-        function clearCurrentModel() {
-            if (currentModelGroup) {
-                scene.remove(currentModelGroup);
-                currentModelGroup = null;
-            }
+    // [핵심 수정 2] Pointer Events + 활성 포인터 ID 엄격 관리
+    drawCanvas.addEventListener('pointerdown', (e) => {
+      if (currentMode !== 'draw') return;
+
+      // Pencil 전용 모드일 때 손가락/손바닥(touch) 무시
+      if (pencilOnly && e.pointerType !== 'pen') return;
+
+      e.preventDefault();
+
+      // 이전 스트로크가 비정상 종료되었을 경우를 대비해 즉시 덮어쓰기 초기화
+      isDrawing = true;
+      activePointerId = e.pointerId;
+
+      saveUndoState();
+
+      const { x, y } = getCanvasCoords(e);
+      startX = lastX = x;
+      startY = lastY = y;
+
+      if (['line', 'arrow', 'rect'].includes(currentTool)) {
+        snapshotBeforeShape = ctx.getImageData(0, 0, drawCanvas.width, drawCanvas.height);
+      } else {
+        // 점 찍기(탭) 즉시 반영
+        ctx.save();
+        if (currentTool === 'eraser') {
+          ctx.globalCompositeOperation = 'destination-out';
+          ctx.fillStyle = 'rgba(0,0,0,1)';
+          ctx.beginPath();
+          ctx.arc(x, y, baseLineWidth * 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = currentTool === 'marker' ? 0.35 : 1.0;
+          ctx.fillStyle = currentColor;
+          const pressure = e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.5;
+          const radius = (currentTool === 'marker' ? baseLineWidth * 3 : baseLineWidth * (0.6 + pressure)) / 2;
+          ctx.beginPath();
+          ctx.arc(x, y, radius, 0, Math.PI * 2);
+          ctx.fill();
         }
+        ctx.restore();
+      }
+    }, { passive: false });
 
-        /**
-         * 업로드된 3D 모델(.glb, .gltf, .obj, .stl, .dae) 파싱 및 배치
-         */
-        function handleModelFileUpload(event) {
-            const files = Array.from(event.target.files || []);
-            event.target.value = '';
-            if (!files.length) return;
+    drawCanvas.addEventListener('pointermove', (e) => {
+      if (!isDrawing || currentMode !== 'draw') return;
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
 
-            const extOf = (n) => n.split('.').pop().toLowerCase();
-            const modelExts = ['glb', 'gltf', 'obj', 'stl', 'dae'];
+      e.preventDefault();
+      const { x, y } = getCanvasCoords(e);
 
-            if (files.some(f => extOf(f.name) === 'skp') && !files.some(f => modelExts.includes(extOf(f.name)))) {
-                document.getElementById('help-modal').classList.remove('hidden');
-                return;
-            }
+      ctx.save();
+      if (currentTool === 'eraser') {
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.strokeStyle = 'rgba(0,0,0,1)';
+        ctx.lineWidth = baseLineWidth * 5;
+        ctx.beginPath();
+        ctx.moveTo(lastX, lastY);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+      } else if (currentTool === 'pen' || currentTool === 'marker') {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = currentTool === 'marker' ? 0.35 : 1.0;
+        ctx.strokeStyle = currentColor;
+        const pressure = e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.5;
+        ctx.lineWidth = currentTool === 'marker'
+          ? baseLineWidth * 3.2
+          : Math.max(1, baseLineWidth * (0.5 + pressure * 1.1));
 
-            const mainFile = files.find(f => modelExts.includes(extOf(f.name)));
-            if (!mainFile) {
-                showToast('지원하지 않는 형식입니다. (.obj, .dae, .glb, .stl)', 'error');
-                return;
-            }
-            const fileName = mainFile.name;
-            const ext = extOf(fileName);
+        ctx.beginPath();
+        ctx.moveTo(lastX, lastY);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+      } else if (snapshotBeforeShape) {
+        ctx.putImageData(snapshotBeforeShape, 0, 0);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1.0;
+        ctx.strokeStyle = currentColor;
+        ctx.lineWidth = baseLineWidth;
 
-            // 함께 선택한 보조 파일(.mtl, 텍스처 이미지, .bin)을 파일명으로 찾을 수 있게 blob URL 매핑
-            const blobMap = {};
-            files.forEach(f => { if (f !== mainFile) blobMap[f.name.toLowerCase()] = URL.createObjectURL(f); });
-            const manager = new THREE.LoadingManager();
-            manager.setURLModifier((url) => {
-                if (url.startsWith('blob:') || url.startsWith('data:')) return url;
-                const base = decodeURIComponent(url.split('?')[0].split(/[\\/]/).pop()).toLowerCase();
-                return blobMap[base] || url;
-            });
-            const readText = (f) => new Promise((res, rej) => {
-                const r = new FileReader();
-                r.onload = () => res(r.result);
-                r.onerror = rej;
-                r.readAsText(f);
-            });
-
-            showToast(`'${fileName}' 불러오는 중...`);
-            const reader = new FileReader();
-
-            reader.onload = async function(e) {
-                const contents = e.target.result;
-                try {
-                    if (ext === 'glb' || ext === 'gltf') {
-                        const loader = new THREE.GLTFLoader(manager);
-                        loader.parse(contents, '', function(gltf) {
-                            setupLoadedModel(gltf.scene, fileName);
-                        }, function(err) {
-                            console.error(err);
-                            showToast('GLB/GLTF 파싱 중 오류가 발생했습니다.', 'error');
-                        });
-                    } else if (ext === 'obj') {
-                        const loader = new THREE.OBJLoader(manager);
-                        const mtlFile = files.find(f => extOf(f.name) === 'mtl');
-                        if (mtlFile) {
-                            const mtlLoader = new THREE.MTLLoader(manager);
-                            const materials = mtlLoader.parse(await readText(mtlFile), '');
-                            materials.preload();
-                            loader.setMaterials(materials);
-                        } else {
-                            showToast('.mtl 파일이 없어 재질 없이 표시합니다. (.obj와 함께 .mtl, 텍스처를 모두 선택하세요)');
-                        }
-                        setupLoadedModel(loader.parse(contents), fileName);
-                    } else if (ext === 'stl') {
-                        const loader = new THREE.STLLoader();
-                        const geometry = loader.parse(contents);
-                        const material = new THREE.MeshStandardMaterial({
-                            color: 0xd4d4d8,
-                            roughness: 0.5,
-                            metalness: 0.1
-                        });
-                        const mesh = new THREE.Mesh(geometry, material);
-                        // STL은 Z-up인 경우가 많아 회전 보정
-                        mesh.rotation.x = -Math.PI / 2;
-                        setupLoadedModel(mesh, fileName);
-                    } else if (ext === 'dae') {
-                        const loader = new THREE.ColladaLoader(manager);
-                        const collada = loader.parse(contents, '');
-                        setupLoadedModel(collada.scene, fileName);
-                    }
-                } catch (error) {
-                    console.error(error);
-                    showToast('3D 모델을 읽는 중 오류가 발생했습니다.', 'error');
-                }
-            };
-
-            if (ext === 'glb' || ext === 'stl') {
-                reader.readAsArrayBuffer(mainFile);
-            } else {
-                reader.readAsText(mainFile);
-            }
+        if (currentTool === 'line') {
+          ctx.beginPath();
+          ctx.moveTo(startX, startY);
+          ctx.lineTo(x, y);
+          ctx.stroke();
+        } else if (currentTool === 'arrow') {
+          ctx.beginPath();
+          ctx.moveTo(startX, startY);
+          ctx.lineTo(x, y);
+          ctx.stroke();
+          drawArrowHead(startX, startY, x, y, baseLineWidth);
+        } else if (currentTool === 'rect') {
+          ctx.strokeRect(startX, startY, x - startX, y - startY);
         }
+      }
+      ctx.restore();
 
-        /**
-         * 불러온 모델을 중앙 정렬 및 적절한 크기로 정규화
-         */
-        function setupLoadedModel(object, fileName) {
-            clearCurrentModel();
+      lastX = x;
+      lastY = y;
+    }, { passive: false });
 
-            const wrapper = new THREE.Group();
-            wrapper.add(object);
+    // [핵심 수정 3] 모든 종료/취소/이탈 이벤트에서 포인터 잠금 완전 해제
+    function finishStroke(e) {
+      if (!isDrawing) return;
+      if (e && e.pointerId !== undefined && activePointerId !== null && e.pointerId !== activePointerId) {
+        return;
+      }
+      isDrawing = false;
+      activePointerId = null;
+      snapshotBeforeShape = null;
+    }
 
-            // 바운딩 박스 계산
-            const box = new THREE.Box3().setFromObject(object);
-            const size = box.getSize(new THREE.Vector3());
-            const center = box.getCenter(new THREE.Vector3());
+    drawCanvas.addEventListener('pointerup', finishStroke);
+    drawCanvas.addEventListener('pointercancel', finishStroke);
+    drawCanvas.addEventListener('pointerleave', finishStroke);
+    window.addEventListener('pointerup', finishStroke);
+    window.addEventListener('pointercancel', finishStroke);
 
-            const maxDim = Math.max(size.x, size.y, size.z);
-            if (maxDim > 0) {
-                // 표준 뷰어 크기(약 12유닛)로 스케일 정규화
-                const scale = 12 / maxDim;
-                object.scale.multiplyScalar(scale);
+    // ==========================================
+    // 5. UI 컨트롤 및 모드 전환 바인딩
+    // ==========================================
+    const modeOrbitBtn = document.getElementById('modeOrbit');
+    const modeDrawBtn = document.getElementById('modeDraw');
+    const viewToolbar = document.getElementById('viewToolbar');
+    const drawToolbar = document.getElementById('drawToolbar');
 
-                // 스케일 후 다시 바운딩 박스 계산하여 바닥(y=0)에 안착
-                const scaledBox = new THREE.Box3().setFromObject(object);
-                const scaledCenter = scaledBox.getCenter(new THREE.Vector3());
-                object.position.x -= scaledCenter.x;
-                object.position.z -= scaledCenter.z;
-                object.position.y -= scaledBox.min.y;
-            }
+    function setMode(mode) {
+      finishStroke();
+      currentMode = mode;
+      if (mode === 'orbit') {
+        modeOrbitBtn.classList.add('active');
+        modeDrawBtn.classList.remove('active');
+        drawCanvas.classList.remove('active-draw');
+        viewToolbar.classList.remove('hidden');
+        drawToolbar.classList.add('hidden');
+        controls.enabled = true;
+      } else {
+        modeDrawBtn.classList.add('active');
+        modeOrbitBtn.classList.remove('active');
+        drawCanvas.classList.add('active-draw');
+        drawToolbar.classList.remove('hidden');
+        viewToolbar.classList.add('hidden');
+        controls.enabled = false;
+        showToast(pencilOnly ? 'Apple Pencil 필기 모드 (손 터치 무시)' : '필기 모드 (터치 & Pencil 허용)');
+      }
+    }
 
-            // 그림자 및 재질 보정
-            object.traverse((child) => {
-                if (child.isMesh) {
-                    child.castShadow = true;
-                    child.receiveShadow = true;
-                    if (!child.material) {
-                        child.material = new THREE.MeshStandardMaterial({ color: 0xcccccc });
-                    }
-                    (Array.isArray(child.material) ? child.material : [child.material]).forEach(m => { m.side = THREE.DoubleSide; });
-                }
-            });
+    modeOrbitBtn.addEventListener('click', () => setMode('orbit'));
+    modeDrawBtn.addEventListener('click', () => setMode('draw'));
 
-            currentModelGroup = wrapper;
-            scene.add(currentModelGroup);
-            applyWireframeState();
-            fitCameraToModel(currentModelGroup);
-            let meshCount = 0, triCount = 0;
-            object.traverse((c) => {
-                if (c.isMesh) {
-                    meshCount++;
-                    const g = c.geometry;
-                    triCount += g.index ? g.index.count / 3 : (g.attributes.position ? g.attributes.position.count / 3 : 0);
-                }
-            });
-            showToast(`'${fileName}' 로드 완료! (객체 ${meshCount.toLocaleString()}개 · 면 ${Math.round(triCount).toLocaleString()}개)`, 'success');
+    // 뷰 프리셋 버튼
+    document.querySelectorAll('#viewToolbar [data-view]').forEach((btn) => {
+      btn.addEventListener('click', () => fitCameraToModel(btn.dataset.view));
+    });
+    document.getElementById('btnFit').addEventListener('click', () => fitCameraToModel('iso'));
+    document.getElementById('btnSample').addEventListener('click', loadSampleModel);
+
+    // 와이어프레임 & 배경 전환
+    document.getElementById('btnWireframe').addEventListener('click', (e) => {
+      wireframeMode = !wireframeMode;
+      e.target.classList.toggle('active', wireframeMode);
+      if (activeModel) {
+        activeModel.traverse((c) => {
+          if (c.isMesh && c.material) {
+            c.material.wireframe = wireframeMode;
+          }
+        });
+      }
+    });
+
+    document.getElementById('btnBgToggle').addEventListener('click', () => {
+      darkBg = !darkBg;
+      scene.background = new THREE.Color(darkBg ? 0x121418 : 0xe5e7eb);
+    });
+
+    // 필기 도구 선택
+    document.querySelectorAll('#drawToolbar [data-tool]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#drawToolbar [data-tool]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentTool = btn.dataset.tool;
+      });
+    });
+
+    // 색상 선택
+    document.querySelectorAll('.color-dot').forEach((dot) => {
+      dot.addEventListener('click', () => {
+        document.querySelectorAll('.color-dot').forEach(d => d.classList.remove('active'));
+        dot.classList.add('active');
+        currentColor = dot.dataset.color;
+        if (currentTool === 'eraser') {
+          document.querySelector('#drawToolbar [data-tool="pen"]').click();
         }
+      });
+    });
 
-        /**
-         * 카메라 뷰 프리셋 및 전체 맞추기
-         */
-        function fitCameraToModel(targetGroup, viewType = 'iso') {
-            if (!targetGroup) return;
+    // 굵기 조절
+    document.getElementById('strokeWidth').addEventListener('input', (e) => {
+      baseLineWidth = Number(e.target.value);
+    });
 
-            const box = new THREE.Box3().setFromObject(targetGroup);
-            const center = box.getCenter(new THREE.Vector3());
-            const size = box.getSize(new THREE.Vector3());
-            const maxDim = Math.max(size.x, size.y, size.z, 5);
-            const dist = maxDim * 1.65;
+    // Pencil 전용 토글
+    const btnPencilOnly = document.getElementById('btnPencilOnly');
+    btnPencilOnly.addEventListener('click', () => {
+      pencilOnly = !pencilOnly;
+      btnPencilOnly.classList.toggle('active', pencilOnly);
+      btnPencilOnly.textContent = pencilOnly ? 'Pencil 전용 ON' : 'Pencil 전용 OFF';
+      showToast(pencilOnly ? '팜 리젝션 ON: Apple Pencil만 인식' : '팜 리젝션 OFF: 손가락 필기 허용');
+    });
 
-            controls.target.copy(center);
+    // Undo / Clear
+    document.getElementById('btnUndo').addEventListener('click', () => {
+      if (undoStack.length === 0) return;
+      const prev = undoStack.pop();
+      ctx.putImageData(prev, 0, 0);
+    });
 
-            switch (viewType) {
-                case 'top':
-                    camera.position.set(center.x, center.y + dist * 1.2, center.z + 0.01);
-                    break;
-                case 'front':
-                    camera.position.set(center.x, center.y + size.y * 0.2, center.z + dist);
-                    break;
-                case 'side':
-                    camera.position.set(center.x + dist, center.y + size.y * 0.2, center.z);
-                    break;
-                case 'iso':
-                case 'reset':
-                default:
-                    camera.position.set(center.x + dist * 0.85, center.y + dist * 0.7, center.z + dist * 0.85);
-                    break;
-            }
-            camera.lookAt(center);
-            controls.update();
-        }
+    document.getElementById('btnClear').addEventListener('click', () => {
+      saveUndoState();
+      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      showToast('필기 레이어가 초기화되었습니다');
+    });
 
-        function applyWireframeState() {
-            if (!currentModelGroup) return;
-            currentModelGroup.traverse((child) => {
-                if (child.isMesh && child.material) {
-                    if (Array.isArray(child.material)) {
-                        child.material.forEach(m => m.wireframe = AppState.wireframe);
-                    } else {
-                        child.material.wireframe = AppState.wireframe;
-                    }
-                }
-            });
-        }
+    // 스냅샷 합성 저장 (3D + 2D 필기 레이어)
+    document.getElementById('btnSnapshot').addEventListener('click', () => {
+      renderer.render(scene, camera);
+      const exportCanvas = document.createElement('canvas');
+      exportCanvas.width = glCanvas.width;
+      exportCanvas.height = glCanvas.height;
+      const eCtx = exportCanvas.getContext('2d');
+      eCtx.drawImage(glCanvas, 0, 0);
+      eCtx.drawImage(drawCanvas, 0, 0);
 
-        /**
-         * ============================================================================
-         * 3. Apple Pencil 2D 필기 오버레이 (Pointer Events & 필압 감지)
-         * ============================================================================
-         */
-        const canvas = document.getElementById('annotation-canvas');
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        let snapshotBeforeShape = null; // 도형 그리기 미리보기용 스냅샷
+      const link = document.createElement('a');
+      const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+      link.download = `3D-Markup-${ts}.png`;
+      link.href = exportCanvas.toDataURL('image/png');
+      link.click();
+      showToast('3D + 필기 스냅샷이 저장되었습니다');
+    });
 
-        function resizeAnnotationCanvas() {
-            // 기존 그림 보존
-            const tempCanvas = document.createElement('canvas');
-            tempCanvas.width = canvas.width;
-            tempCanvas.height = canvas.height;
-            const tempCtx = tempCanvas.getContext('2d');
-            if (canvas.width > 0 && canvas.height > 0) {
-                tempCtx.drawImage(canvas, 0, 0);
-            }
+    // 리사이즈 및 렌더 루프
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      resizeDrawCanvas();
+    });
 
-            const dpr = Math.min(window.devicePixelRatio || 1, 2);
-            canvas.width = window.innerWidth * dpr;
-            canvas.height = window.innerHeight * dpr;
-            ctx.scale(dpr, dpr);
-            ctx.lineCap = 'round';
-            ctx.lineJoin = 'round';
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
 
-            if (tempCanvas.width > 0 && tempCanvas.height > 0) {
-                ctx.drawImage(tempCanvas, 0, 0, window.innerWidth, window.innerHeight);
-            }
-        }
-
-        // 실행 취소(Undo) 히스토리 저장
-        function saveCanvasHistory() {
-            AppState.historyStep++;
-            if (AppState.historyStep < AppState.history.length) {
-                AppState.history.length = AppState.historyStep;
-            }
-            AppState.history.push(canvas.toDataURL());
-            // 메모리 관리를 위해 최대 25단계 유지
-            if (AppState.history.length > 25) {
-                AppState.history.shift();
-                AppState.historyStep--;
-            }
-        }
-
-        function undoCanvas() {
-            if (AppState.historyStep > 0) {
-                AppState.historyStep--;
-                restoreCanvasFromHistory(AppState.history[AppState.historyStep]);
-            } else if (AppState.historyStep === 0) {
-                AppState.historyStep = -1;
-                ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-            }
-        }
-
-        function redoCanvas() {
-            if (AppState.historyStep < AppState.history.length - 1) {
-                AppState.historyStep++;
-                restoreCanvasFromHistory(AppState.history[AppState.historyStep]);
-            }
-        }
-
-        function restoreCanvasFromHistory(dataUrl) {
-            const img = new Image();
-            img.onload = function() {
-                ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-                ctx.drawImage(img, 0, 0, window.innerWidth, window.innerHeight);
-            };
-            img.src = dataUrl;
-        }
-
-        /**
-         * Pointer Events 핸들러 (Apple Pencil 필압 및 팜 리젝션 지원)
-         */
-        function handlePointerDown(e) {
-            if (AppState.mode !== 'draw') return;
-
-            // 팜 리젝션: 'Pencil 전용' 활성화 시 pointerType이 'pen'이 아니면 무시
-            if (AppState.pencilOnly && e.pointerType !== 'pen') {
-                return;
-            }
-
-            e.preventDefault();
-            canvas.setPointerCapture(e.pointerId);
-
-            AppState.isDrawing = true;
-            AppState.startX = e.clientX;
-            AppState.startY = e.clientY;
-            AppState.lastX = e.clientX;
-            AppState.lastY = e.clientY;
-
-            // 도형 도구(직선, 화살표, 사각형)인 경우 현재 상태 스냅샷 저장
-            if (['line', 'arrow', 'rect'].includes(AppState.tool)) {
-                snapshotBeforeShape = ctx.getImageData(0, 0, canvas.width, canvas.height);
-            } else {
-                // 점 찍기(탭) 대응
-                drawStrokeSegment(e.clientX, e.clientY, e.clientX, e.clientY, e.pressure);
-            }
-        }
-
-        function handlePointerMove(e) {
-            if (!AppState.isDrawing || AppState.mode !== 'draw') return;
-            if (AppState.pencilOnly && e.pointerType !== 'pen') return;
-
-            e.preventDefault();
-            const currentX = e.clientX;
-            const currentY = e.clientY;
-
-            if (['line', 'arrow', 'rect'].includes(AppState.tool)) {
-                // 이전 프레임 복원 후 실시간 도형 미리보기
-                ctx.putImageData(snapshotBeforeShape, 0, 0);
-                drawShape(AppState.startX, AppState.startY, currentX, currentY);
-            } else {
-                // 필압(pressure) 반영 (Apple Pencil은 0.0 ~ 1.0 값 제공, 마우스는 0.5)
-                const pressure = (e.pointerType === 'pen' && e.pressure > 0) ? e.pressure : 0.5;
-                drawStrokeSegment(AppState.lastX, AppState.lastY, currentX, currentY, pressure);
-                AppState.lastX = currentX;
-                AppState.lastY = currentY;
-            }
-        }
-
-        function handlePointerUp(e) {
-            if (!AppState.isDrawing) return;
-            AppState.isDrawing = false;
-            snapshotBeforeShape = null;
-            if (canvas.hasPointerCapture(e.pointerId)) {
-                canvas.releasePointerCapture(e.pointerId);
-            }
-            saveCanvasHistory();
-        }
-
-        // 자유 곡선 / 형광펜 / 지우개 세그먼트 렌더링
-        function drawStrokeSegment(x1, y1, x2, y2, pressure) {
-            ctx.save();
-            ctx.lineCap = 'round';
-            ctx.lineJoin = 'round';
-
-            if (AppState.tool === 'eraser') {
-                ctx.globalCompositeOperation = 'destination-out';
-                ctx.lineWidth = AppState.brushSize * 3.5;
-                ctx.strokeStyle = 'rgba(0,0,0,1)';
-            } else if (AppState.tool === 'highlighter') {
-                ctx.globalCompositeOperation = 'source-over';
-                ctx.globalAlpha = 0.35;
-                ctx.lineWidth = AppState.brushSize * 3;
-                ctx.strokeStyle = AppState.color;
-            } else {
-                // 일반 펜 (필압에 따라 굵기 동적 변화)
-                ctx.globalCompositeOperation = 'source-over';
-                ctx.globalAlpha = 1.0;
-                const dynamicWidth = Math.max(1.2, AppState.brushSize * (0.4 + pressure * 1.2));
-                ctx.lineWidth = dynamicWidth;
-                ctx.strokeStyle = AppState.color;
-            }
-
-            ctx.beginPath();
-            ctx.moveTo(x1, y1);
-            ctx.lineTo(x2, y2);
-            ctx.stroke();
-            ctx.restore();
-        }
-
-        // 직선 / 지시 화살표 / 사각형 도형 렌더링
-        function drawShape(x1, y1, x2, y2) {
-            ctx.save();
-            ctx.globalCompositeOperation = 'source-over';
-            ctx.globalAlpha = 1.0;
-            ctx.strokeStyle = AppState.color;
-            ctx.fillStyle = AppState.color;
-            ctx.lineWidth = AppState.brushSize;
-            ctx.lineCap = 'round';
-            ctx.lineJoin = 'round';
-
-            ctx.beginPath();
-            if (AppState.tool === 'line') {
-                ctx.moveTo(x1, y1);
-                ctx.lineTo(x2, y2);
-                ctx.stroke();
-            } else if (AppState.tool === 'rect') {
-                ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
-            } else if (AppState.tool === 'arrow') {
-                // 화살표 몸통
-                ctx.moveTo(x1, y1);
-                ctx.lineTo(x2, y2);
-                ctx.stroke();
-
-                // 화살표 촉 계산
-                const angle = Math.atan2(y2 - y1, x2 - x1);
-                const headLength = Math.max(14, AppState.brushSize * 3.5);
-                ctx.beginPath();
-                ctx.moveTo(x2, y2);
-                ctx.lineTo(
-                    x2 - headLength * Math.cos(angle - Math.PI / 6),
-                    y2 - headLength * Math.sin(angle - Math.PI / 6)
-                );
-                ctx.lineTo(
-                    x2 - headLength * Math.cos(angle + Math.PI / 6),
-                    y2 - headLength * Math.sin(angle + Math.PI / 6)
-                );
-                ctx.closePath();
-                ctx.fill();
-            }
-            ctx.restore();
-        }
-
-        /**
-         * ============================================================================
-         * 4. 3D 뷰 + 필기 레이어 통합 고해상도 PNG 캡처 내보내기
-         * ============================================================================
-         */
-        function exportCompositeSnapshot() {
-            try {
-                // 최신 3D 프레임 강제 렌더링
-                renderer.render(scene, camera);
-
-                const exportCanvas = document.createElement('canvas');
-                const width = renderer.domElement.width;
-                const height = renderer.domElement.height;
-                exportCanvas.width = width;
-                exportCanvas.height = height;
-
-                const eCtx = exportCanvas.getContext('2d');
-                // 1. 3D 모델 배경 및 렌더 합성
-                eCtx.drawImage(renderer.domElement, 0, 0, width, height);
-                // 2. Apple Pencil 마크업 레이어 합성
-                eCtx.drawImage(canvas, 0, 0, width, height);
-
-                const dataURL = exportCanvas.toDataURL('image/png');
-                const link = document.createElement('a');
-                const timestamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-                link.download = `SketchUp-Markup-${timestamp}.png`;
-                link.href = dataURL;
-                document.body.appendChild(link);
-                link.click();
-                document.body.removeChild(link);
-
-                showToast('3D 뷰와 필기 내용이 PNG로 저장되었습니다!', 'success');
-            } catch (err) {
-                console.error(err);
-                showToast('이미지 캡처 중 오류가 발생했습니다.', 'error');
-            }
-        }
-
-        /**
-         * ============================================================================
-         * 5. UI 이벤트 바인딩 및 모드 전환 로직
-         * ============================================================================
-         */
-        function setAppMode(newMode) {
-            AppState.mode = newMode;
-            const viewBtn = document.getElementById('mode-view-btn');
-            const drawBtn = document.getElementById('mode-draw-btn');
-            const viewToolbar = document.getElementById('view-toolbar');
-            const drawToolbar = document.getElementById('draw-toolbar');
-
-            if (newMode === 'view') {
-                // 3D 탐색 모드 활성화
-                viewBtn.className = 'px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all bg-blue-600 text-white shadow-md';
-                drawBtn.className = 'px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all text-zinc-300 hover:text-white hover:bg-zinc-800';
-                
-                canvas.classList.add('passthrough');
-                controls.enabled = true;
-                viewToolbar.classList.remove('hidden');
-                drawToolbar.classList.add('hidden');
-                showToast('3D 탐색 모드: 터치로 회전 및 확대/축소하세요.');
-            } else {
-                // Apple Pencil 필기 모드 활성화
-                drawBtn.className = 'px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all bg-amber-500 text-zinc-950 shadow-md';
-                viewBtn.className = 'px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all text-zinc-300 hover:text-white hover:bg-zinc-800';
-                
-                canvas.classList.remove('passthrough');
-                controls.enabled = false; // 화면 고정
-                viewToolbar.classList.add('hidden');
-                drawToolbar.classList.remove('hidden');
-                showToast('Pencil 필기 모드: 화면이 고정되었습니다. Apple Pencil로 마크업하세요.');
-            }
-        }
-
-        function bindUIEvents() {
-            // 모드 전환
-            document.getElementById('mode-view-btn').addEventListener('click', () => setAppMode('view'));
-            document.getElementById('mode-draw-btn').addEventListener('click', () => setAppMode('draw'));
-
-            // 파일 업로드 및 샘플 로드
-            document.getElementById('model-upload').addEventListener('change', handleModelFileUpload);
-            document.getElementById('btn-sample-model').addEventListener('click', loadDefaultArchitecturalSample);
-
-            // 도움말 모달
-            document.getElementById('btn-help').addEventListener('click', () => {
-                document.getElementById('help-modal').classList.remove('hidden');
-            });
-            document.getElementById('close-help-modal').addEventListener('click', () => {
-                document.getElementById('help-modal').classList.add('hidden');
-            });
-            document.getElementById('confirm-help-modal').addEventListener('click', () => {
-                document.getElementById('help-modal').classList.add('hidden');
-            });
-
-            // PNG 스냅샷 내보내기
-            document.getElementById('btn-export-png').addEventListener('click', exportCompositeSnapshot);
-
-            // 렌더링 설정 패널 토글
-            const renderPanel = document.getElementById('render-settings-panel');
-            document.getElementById('btn-render-settings').addEventListener('click', () => {
-                renderPanel.classList.toggle('hidden');
-            });
-            document.getElementById('close-render-settings').addEventListener('click', () => {
-                renderPanel.classList.add('hidden');
-            });
-
-            // 와이어프레임 토글
-            document.getElementById('toggle-wireframe').addEventListener('click', function() {
-                AppState.wireframe = !AppState.wireframe;
-                this.classList.toggle('bg-blue-600', AppState.wireframe);
-                this.classList.toggle('bg-zinc-700', !AppState.wireframe);
-                document.getElementById('wireframe-dot').style.transform = AppState.wireframe ? 'translateX(24px)' : 'translateX(0)';
-                applyWireframeState();
-            });
-
-            // 그림자 토글
-            document.getElementById('toggle-shadows').addEventListener('click', function() {
-                AppState.shadows = !AppState.shadows;
-                this.classList.toggle('bg-blue-600', AppState.shadows);
-                this.classList.toggle('bg-zinc-700', !AppState.shadows);
-                document.getElementById('shadows-dot').style.transform = AppState.shadows ? 'translateX(24px)' : 'translateX(0)';
-                renderer.shadowMap.enabled = AppState.shadows;
-                dirLight.castShadow = AppState.shadows;
-                scene.traverse(c => { if (c.material) c.material.needsUpdate = true; });
-            });
-
-            // 조명 밝기 슬라이더
-            document.getElementById('light-intensity').addEventListener('input', function(e) {
-                const val = parseFloat(e.target.value);
-                dirLight.intensity = val;
-                ambientLight.intensity = val * 0.55;
-                document.getElementById('light-val-label').textContent = val.toFixed(1);
-            });
-
-            // 배경색 프리셋
-            document.querySelectorAll('.bg-preset').forEach(btn => {
-                btn.addEventListener('click', function() {
-                    const color = this.getAttribute('data-bg');
-                    AppState.bgColor = color;
-                    scene.background = new THREE.Color(color);
-                    document.querySelectorAll('.bg-preset').forEach(b => b.classList.remove('border-2', 'border-blue-500'));
-                    this.classList.add('border-2', 'border-blue-500');
-                });
-            });
-
-            // 카메라 뷰 프리셋 버튼
-            document.querySelectorAll('.view-preset-btn').forEach(btn => {
-                btn.addEventListener('click', function() {
-                    const viewType = this.getAttribute('data-view');
-                    fitCameraToModel(currentModelGroup, viewType);
-                });
-            });
-
-            // 필기 도구 선택
-            document.querySelectorAll('.tool-btn').forEach(btn => {
-                btn.addEventListener('click', function() {
-                    AppState.tool = this.getAttribute('data-tool');
-                    document.querySelectorAll('.tool-btn').forEach(b => {
-                        b.classList.remove('bg-blue-600', 'text-white');
-                        b.classList.add('text-zinc-400');
-                    });
-                    this.classList.add('bg-blue-600', 'text-white');
-                    this.classList.remove('text-zinc-400');
-                });
-            });
-
-            // 색상 선택
-            document.querySelectorAll('.color-btn').forEach(btn => {
-                btn.addEventListener('click', function() {
-                    AppState.color = this.getAttribute('data-color');
-                    // 지우개 모드였다면 자동으로 펜으로 전환
-                    if (AppState.tool === 'eraser') {
-                        document.querySelector('[data-tool="pen"]').click();
-                    }
-                    document.querySelectorAll('.color-btn').forEach(b => b.classList.remove('ring-2', 'ring-white', 'scale-110'));
-                    this.classList.add('ring-2', 'ring-white', 'scale-110');
-                });
-            });
-
-            // 브러시 굵기
-            document.getElementById('brush-size').addEventListener('input', function(e) {
-                AppState.brushSize = parseInt(e.target.value, 10);
-            });
-
-            // Apple Pencil 전용 모드 (팜 리젝션) 토글
-            document.getElementById('btn-pencil-only').addEventListener('click', function() {
-                AppState.pencilOnly = !AppState.pencilOnly;
-                const label = document.getElementById('pencil-only-text');
-                if (AppState.pencilOnly) {
-                    this.className = 'px-2.5 py-2 rounded-xl text-xs font-medium bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1 transition';
-                    label.textContent = 'Pencil 전용';
-                    showToast('팜 리젝션 ON: Apple Pencil 입력만 인식합니다.');
-                } else {
-                    this.className = 'px-2.5 py-2 rounded-xl text-xs font-medium bg-zinc-800 text-zinc-300 border border-zinc-700 flex items-center gap-1 transition';
-                    label.textContent = '펜슬+손가락';
-                    showToast('손가락 터치 및 마우스 필기도 허용됩니다.');
-                }
-            });
-
-            // Undo / Redo / Clear
-            document.getElementById('btn-undo').addEventListener('click', undoCanvas);
-            document.getElementById('btn-redo').addEventListener('click', redoCanvas);
-            document.getElementById('btn-clear-canvas').addEventListener('click', () => {
-                ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-                saveCanvasHistory();
-                showToast('필기 레이어를 모두 지웠습니다.');
-            });
-
-            // 캔버스 포인터 이벤트 등록
-            canvas.addEventListener('pointerdown', handlePointerDown);
-            canvas.addEventListener('pointermove', handlePointerMove);
-            canvas.addEventListener('pointerup', handlePointerUp);
-            canvas.addEventListener('pointercancel', handlePointerUp);
-
-            // 화면 회전 및 리사이즈 대응 (iPad 가로/세로 전환)
-            window.addEventListener('resize', () => {
-                camera.aspect = window.innerWidth / window.innerHeight;
-                camera.updateProjectionMatrix();
-                renderer.setSize(window.innerWidth, window.innerHeight);
-                resizeAnnotationCanvas();
-            });
-        }
-
-        // 애니메이션 루프
-        function animate() {
-            requestAnimationFrame(animate);
-            if (controls) controls.update();
-            if (renderer && scene && camera) {
-                renderer.render(scene, camera);
-            }
-        }
-
-        // 초기화 실행
-        window.onload = function() {
-            initThreeJS();
-            resizeAnnotationCanvas();
-            bindUIEvents();
-            animate();
-        };
-    </script>
+    resizeDrawCanvas();
+    loadSampleModel();
+    animate();
+  </script>
 </body>
 </html>
