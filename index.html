@@ -60,6 +60,7 @@
       touch-action: none;
     }
 
+    /* Apple Pencil 필기 레이어: 기본은 3D 탐색을 위해 이벤트 통과 */
     #drawCanvas {
       z-index: 2;
       pointer-events: none;
@@ -138,7 +139,7 @@
       border-color: rgba(239, 68, 68, 0.3);
     }
 
-    /* 모드 스위처 */
+    /* 모드 스위처 (3D 탐색 vs Pencil 필기) */
     .mode-switch {
       display: flex;
       background: rgba(0, 0, 0, 0.45);
@@ -164,7 +165,7 @@
       box-shadow: 0 2px 8px rgba(59, 130, 246, 0.45);
     }
 
-    /* 하단 컨트롤 바 */
+    /* 하단 필기/뷰 컨트롤 바 */
     .bottom-bar {
       position: fixed;
       bottom: max(14px, env(safe-area-inset-bottom));
@@ -220,6 +221,7 @@
       accent-color: var(--accent);
     }
 
+    /* 안내 토스트 및 모달 */
     #toast {
       position: fixed;
       top: 72px;
@@ -303,6 +305,7 @@
   <div class="top-bar">
     <div class="toolbar-group">
       <label class="btn btn-primary" for="modelInput">📂 모델 열기</label>
+      <!-- iPadOS 파일 앱 비활성화 방지를 위해 accept 속성 제거 -->
       <input type="file" id="modelInput" style="display:none" />
       <button class="btn" id="btnSample">샘플 복원</button>
     </div>
@@ -321,7 +324,7 @@
     </div>
   </div>
 
-  <!-- 하단 3D 뷰 프리셋 바 -->
+  <!-- 하단 3D 뷰 프리셋 바 (3D 탐색 모드용) -->
   <div class="bottom-bar" id="viewToolbar">
     <button class="btn" data-view="iso">ISO 등각</button>
     <button class="btn" data-view="top">TOP 평면</button>
@@ -331,7 +334,7 @@
     <button class="btn" id="btnFit">화면 맞춤</button>
   </div>
 
-  <!-- 하단 Pencil 필기 툴바 -->
+  <!-- 하단 Pencil 필기 툴바 (Pencil 필기 모드용) -->
   <div class="bottom-bar hidden" id="drawToolbar">
     <button class="btn active" data-tool="pen">펜</button>
     <button class="btn" data-tool="marker">형광펜</button>
@@ -357,7 +360,7 @@
 
     <div class="divider"></div>
 
-    <button class="btn active" id="btnPencilOnly" title="한 손가락 터치 무시 (두 손가락 이동은 허용)">Pencil 전용 ON</button>
+    <button class="btn active" id="btnPencilOnly" title="손바닥 및 손가락 터치 무시">Pencil 전용 ON</button>
     <button class="btn" id="btnUndo">↩</button>
     <button class="btn btn-danger" id="btnClear">전체 지움</button>
   </div>
@@ -378,7 +381,7 @@
 
   <script>
     // ==========================================
-    // 1. 공통 상태 관리
+    // 1. 공통 유틸리티 및 상태 관리
     // ==========================================
     const glCanvas = document.getElementById('glCanvas');
     const drawCanvas = document.getElementById('drawCanvas');
@@ -388,7 +391,6 @@
     let currentMode = 'orbit'; // 'orbit' | 'draw'
     let pencilOnly = true;
     let currentTool = 'pen'; // 'pen' | 'marker' | 'line' | 'arrow' | 'rect' | 'eraser'
-    let previousDrawTool = 'pen';
     let currentColor = '#ff3b30';
     let baseLineWidth = 3;
     let darkBg = true;
@@ -424,6 +426,7 @@
     controls.dampingFactor = 0.08;
     controls.screenSpacePanning = true;
 
+    // 조명 설정
     const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444455, 0.85);
     hemiLight.position.set(0, 50, 0);
     scene.add(hemiLight);
@@ -433,6 +436,7 @@
     dirLight.castShadow = true;
     scene.add(dirLight);
 
+    // 바닥 그리드
     const gridHelper = new THREE.GridHelper(30, 30, 0x3b82f6, 0x2a2f3a);
     scene.add(gridHelper);
 
@@ -445,6 +449,7 @@
       }
     }
 
+    // 기본 건축/공간 샘플 모델 생성
     function loadSampleModel() {
       clearActiveModel();
       const group = new THREE.Group();
@@ -459,11 +464,13 @@
         roughness: 0.1
       });
 
+      // 바닥 슬래브
       const slab = new THREE.Mesh(new THREE.BoxGeometry(10, 0.3, 8), floorMat);
       slab.position.y = 0.15;
       slab.receiveShadow = true;
       group.add(slab);
 
+      // 뒷벽 & 좌측벽
       const backWall = new THREE.Mesh(new THREE.BoxGeometry(10, 3.4, 0.25), wallMat);
       backWall.position.set(0, 1.85, -3.875);
       backWall.castShadow = true;
@@ -476,11 +483,13 @@
       leftWall.receiveShadow = true;
       group.add(leftWall);
 
+      // 작업 테이블 / 아일랜드 카운터
       const counter = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.9, 1.2), woodMat);
       counter.position.set(-1.2, 0.75, -1.2);
       counter.castShadow = true;
       group.add(counter);
 
+      // 전면 유리 파티션
       const partition = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.6, 4.2), glassMat);
       partition.position.set(1.8, 1.6, 0.5);
       group.add(partition);
@@ -515,7 +524,7 @@
     }
 
     // ==========================================
-    // 3. 3D 파일 업로드 로더
+    // 3. 3D 파일 업로드 로더 (.glb, .gltf, .obj, .stl, .dae)
     // ==========================================
     document.getElementById('modelInput').addEventListener('change', (e) => {
       const file = e.target.files[0];
@@ -572,421 +581,320 @@
     });
 
     // ==========================================
-    // 4. 벡터 기반 필기 & 획 지우개 & 두 손가락 도면 이동
+    // 4. Apple Pencil 필기 캔버스 (iPadOS 먹통 완벽 방어)
     // ==========================================
-    let strokes = [];       // [{ tool, color, width, points: [{x, y, p}], start, end }]
-    let redoHistory = [];   // Undo 복구용 히스토리
-    let activeStroke = null;
-    let isDrawing = false;
-    let activePointerId = null;
-    let isErasingDrag = false;
-    let erasedInCurrentDrag = false;
+    let isDrawing = false, activePointerId = null, curStroke = null, gestureTool = 'pen';
+    let downType = '', downT = 0, downX = 0, downY = 0, travel = 0, downState = null, erasedThisGesture = false;
+    let panX = 0, panY = 0, viewScale = 1, prevTool = 'pen', lastTap = null;
+    let strokes = [];            // 벡터 획 목록 (획 지우개/되돌리기용)
+    const undoStack = [];
+    const touches = new Map();   // 두 손가락 이동용
+    let panning = false, panLast = null;
 
-    // 2D 필기 레이어 팬/줌 변환 상태 (두 손가락 드래그 시 3D 카메라와 함께 이동)
-    let panOffsetX = 0;
-    let panOffsetY = 0;
+    function pushUndo() {
+      if (undoStack.length >= 50) undoStack.shift();
+      undoStack.push(strokes.slice());
+    }
 
     function resizeDrawCanvas() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      drawCanvas.width = window.innerWidth * dpr;
-      drawCanvas.height = window.innerHeight * dpr;
+      viewScale = Math.min(window.devicePixelRatio || 1, 1.5);
+      drawCanvas.width = window.innerWidth * viewScale;
+      drawCanvas.height = window.innerHeight * viewScale;
       drawCanvas.style.width = window.innerWidth + 'px';
       drawCanvas.style.height = window.innerHeight + 'px';
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      renderAllStrokes();
+      redraw();
     }
 
     function getCanvasCoords(e) {
       const rect = drawCanvas.getBoundingClientRect();
-      // 현재 패닝 오프셋을 역보정하여 월드(도면) 좌표로 저장
-      return {
-        x: (e.clientX - rect.left) - panOffsetX,
-        y: (e.clientY - rect.top) - panOffsetY
-      };
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
     }
 
-    function drawArrowHead(targetCtx, fromX, fromY, toX, toY, width) {
-      const headLen = Math.max(12, width * 4);
-      const angle = Math.atan2(toY - fromY, toX - fromX);
-      targetCtx.beginPath();
-      targetCtx.moveTo(toX, toY);
-      targetCtx.lineTo(
-        toX - headLen * Math.cos(angle - Math.PI / 6),
-        toY - headLen * Math.sin(angle - Math.PI / 6)
-      );
-      targetCtx.moveTo(toX, toY);
-      targetCtx.lineTo(
-        toX - headLen * Math.cos(angle + Math.PI / 6),
-        toY - headLen * Math.sin(angle + Math.PI / 6)
-      );
-      targetCtx.stroke();
+    function drawArrowHead(fx, fy, tx, ty, w) {
+      const a = Math.atan2(ty - fy, tx - fx), len = 12 + w * 2;
+      ctx.beginPath();
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(tx - len * Math.cos(a - Math.PI / 6), ty - len * Math.sin(a - Math.PI / 6));
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(tx - len * Math.cos(a + Math.PI / 6), ty - len * Math.sin(a + Math.PI / 6));
+      ctx.stroke();
     }
 
-    function renderSingleStroke(targetCtx, s) {
-      targetCtx.save();
-      targetCtx.lineCap = 'round';
-      targetCtx.lineJoin = 'round';
-      targetCtx.strokeStyle = s.color;
-      targetCtx.fillStyle = s.color;
-      targetCtx.globalAlpha = s.tool === 'marker' ? 0.35 : 1.0;
-
-      if (s.tool === 'pen' || s.tool === 'marker') {
-        const pts = s.points;
-        if (pts.length === 1) {
-          const r = (s.tool === 'marker' ? s.width * 3 : s.width * (0.6 + pts[0].p)) / 2;
-          targetCtx.beginPath();
-          targetCtx.arc(pts[0].x, pts[0].y, r, 0, Math.PI * 2);
-          targetCtx.fill();
-        } else {
-          for (let i = 1; i < pts.length; i++) {
-            const p0 = pts[i - 1];
-            const p1 = pts[i];
-            targetCtx.lineWidth = s.tool === 'marker'
-              ? s.width * 3.2
-              : Math.max(1, s.width * (0.5 + p1.p * 1.1));
-            targetCtx.beginPath();
-            targetCtx.moveTo(p0.x, p0.y);
-            targetCtx.lineTo(p1.x, p1.y);
-            targetCtx.stroke();
-          }
-        }
-      } else if (s.tool === 'line' && s.start && s.end) {
-        targetCtx.lineWidth = s.width;
-        targetCtx.beginPath();
-        targetCtx.moveTo(s.start.x, s.start.y);
-        targetCtx.lineTo(s.end.x, s.end.y);
-        targetCtx.stroke();
-      } else if (s.tool === 'arrow' && s.start && s.end) {
-        targetCtx.lineWidth = s.width;
-        targetCtx.beginPath();
-        targetCtx.moveTo(s.start.x, s.start.y);
-        targetCtx.lineTo(s.end.x, s.end.y);
-        targetCtx.stroke();
-        drawArrowHead(targetCtx, s.start.x, s.start.y, s.end.x, s.end.y, s.width);
-      } else if (s.tool === 'rect' && s.start && s.end) {
-        targetCtx.lineWidth = s.width;
-        targetCtx.strokeRect(s.start.x, s.start.y, s.end.x - s.start.x, s.end.y - s.start.y);
-      }
-
-      targetCtx.restore();
-    }
-
-    function renderAllStrokes() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    function drawStroke(s, from = 0) {
+      const P = s.pts;
       ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = ctx.fillStyle = s.color;
+      if (s.tool === 'pen') {
+        if (P.length === 1 && from === 0) {
+          ctx.beginPath();
+          ctx.arc(P[0][0], P[0][1], s.w * (0.6 + P[0][2]) / 2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        for (let i = Math.max(1, from); i < P.length; i++) {
+          ctx.lineWidth = Math.max(1, s.w * (0.5 + P[i][2] * 1.1));
+          ctx.beginPath();
+          ctx.moveTo(P[i - 1][0], P[i - 1][1]);
+          ctx.lineTo(P[i][0], P[i][1]);
+          ctx.stroke();
+        }
+      } else if (s.tool === 'marker') {
+        ctx.globalAlpha = 0.35;
+        ctx.lineWidth = s.w * 3.2;
+        if (P.length === 1) {
+          ctx.beginPath();
+          ctx.arc(P[0][0], P[0][1], s.w * 1.6, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(P[0][0], P[0][1]);
+          for (let i = 1; i < P.length; i++) ctx.lineTo(P[i][0], P[i][1]);
+          ctx.stroke();
+        }
+      } else if (P.length > 1) {
+        const a = P[0], b = P[1];
+        ctx.lineWidth = s.w;
+        if (s.tool === 'rect') {
+          ctx.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(a[0], a[1]);
+          ctx.lineTo(b[0], b[1]);
+          ctx.stroke();
+          if (s.tool === 'arrow') drawArrowHead(a[0], a[1], b[0], b[1], s.w);
+        }
+      }
+      ctx.restore();
+    }
+
+    function redraw() {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
-      ctx.restore();
-
-      ctx.save();
-      ctx.translate(panOffsetX, panOffsetY);
-      for (const s of strokes) {
-        renderSingleStroke(ctx, s);
-      }
-      if (activeStroke) {
-        renderSingleStroke(ctx, activeStroke);
-      }
-      ctx.restore();
+      ctx.setTransform(viewScale, 0, 0, viewScale, panX * viewScale, panY * viewScale);
+      strokes.forEach((s) => drawStroke(s));
+      if (curStroke) drawStroke(curStroke);
+      ctx.setTransform(viewScale, 0, 0, viewScale, 0, 0);
     }
 
-    // 점과 선분 사이의 최단 거리 계산 (획 지우개 충돌 판정용)
-    function distToSegment(px, py, x1, y1, x2, y2) {
-      const l2 = (x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1);
-      if (l2 === 0) return Math.hypot(px - x1, py - y1);
-      let t = ((px - x1) * (x2 - x1) + (py - y1) * (y2 - y1)) / l2;
+    function drawIncremental(from) {
+      ctx.setTransform(viewScale, 0, 0, viewScale, panX * viewScale, panY * viewScale);
+      drawStroke(curStroke, from);
+      ctx.setTransform(viewScale, 0, 0, viewScale, 0, 0);
+    }
+
+    // ---- 획 지우개: 지우개가 닿은 획 전체를 삭제 ----
+    function distSeg(px, py, a, b) {
+      const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy;
+      let t = l ? ((px - a[0]) * dx + (py - a[1]) * dy) / l : 0;
       t = Math.max(0, Math.min(1, t));
-      return Math.hypot(px - (x1 + t * (x2 - x1)), py - (y1 + t * (y2 - y1)));
+      return Math.hypot(px - (a[0] + t * dx), py - (a[1] + t * dy));
     }
 
-    function isPointNearStroke(x, y, s, threshold = 16) {
-      const hitDist = threshold + s.width * 0.8;
-      if (s.tool === 'pen' || s.tool === 'marker') {
-        const pts = s.points;
-        if (pts.length === 1) {
-          return Math.hypot(x - pts[0].x, y - pts[0].y) <= hitDist;
-        }
-        for (let i = 1; i < pts.length; i++) {
-          if (distToSegment(x, y, pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y) <= hitDist) {
-            return true;
-          }
-        }
-      } else if ((s.tool === 'line' || s.tool === 'arrow') && s.start && s.end) {
-        return distToSegment(x, y, s.start.x, s.start.y, s.end.x, s.end.y) <= hitDist;
-      } else if (s.tool === 'rect' && s.start && s.end) {
-        const x1 = s.start.x, y1 = s.start.y;
-        const x2 = s.end.x, y2 = s.end.y;
-        return (
-          distToSegment(x, y, x1, y1, x2, y1) <= hitDist ||
-          distToSegment(x, y, x2, y1, x2, y2) <= hitDist ||
-          distToSegment(x, y, x2, y2, x1, y2) <= hitDist ||
-          distToSegment(x, y, x1, y2, x1, y1) <= hitDist
-        );
+    function strokeHit(s, px, py, r) {
+      const pad = r + s.w * (s.tool === 'marker' ? 1.6 : 0.6);
+      let L = s.pts;
+      if (s.tool === 'rect' && L.length > 1) {
+        const a = L[0], b = L[1];
+        L = [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]], [a[0], a[1]]];
+      }
+      if (L.length === 1) return Math.hypot(px - L[0][0], py - L[0][1]) <= pad;
+      for (let i = 1; i < L.length; i++) {
+        if (distSeg(px, py, L[i - 1], L[i]) <= pad) return true;
       }
       return false;
     }
 
-    function eraseStrokesAt(x, y) {
-      const beforeCount = strokes.length;
-      const remaining = strokes.filter((s) => !isPointNearStroke(x, y, s, 16));
-      if (remaining.length !== beforeCount) {
-        if (!erasedInCurrentDrag) {
-          // 드래그 중 첫 삭제 시점에만 Undo 스냅샷 저장
-          redoHistory.push([...strokes]);
-          if (redoHistory.length > 30) redoHistory.shift();
-          erasedInCurrentDrag = true;
-        }
-        strokes = remaining;
-        renderAllStrokes();
+    function eraseAt(x, y) {
+      const px = x - panX, py = y - panY, r = Math.max(10, baseLineWidth * 3);
+      const keep = strokes.filter((s) => !strokeHit(s, px, py, r));
+      if (keep.length !== strokes.length) {
+        if (!erasedThisGesture) { pushUndo(); erasedThisGesture = true; }
+        strokes = keep;
+        redraw();
       }
     }
 
-    // ==========================================
-    // 5. 필기 모드 중 손가락 두 개 드래그(3D 도면 이동 + 필기 동기 이동)
-    // ==========================================
-    let isTwoFingerPanning = false;
-    let lastPanMidX = 0;
-    let lastPanMidY = 0;
-    let lastPinchDist = 0;
-
-    function panCameraAndMarkup(dx, dy) {
-      // 1) 2D 필기 레이어 오프셋 이동
-      panOffsetX += dx;
-      panOffsetY += dy;
-      renderAllStrokes();
-
-      // 2) Three.js 카메라 팬(도면 상하좌우 평행 이동)
-      const element = glCanvas;
-      const targetDistance = camera.position.distanceTo(controls.target);
-      const fovRad = (camera.fov * Math.PI) / 180;
-      const targetHeight = 2 * Math.tan(fovRad / 2) * targetDistance;
-
-      const panLeftDist = (2 * dx * targetHeight) / element.clientHeight;
-      const panUpDist = (2 * dy * targetHeight) / element.clientHeight;
-
-      const v = new THREE.Vector3();
-      // 카메라 로컬 X축 (좌우)
-      v.setFromMatrixColumn(camera.matrix, 0);
-      v.multiplyScalar(-panLeftDist * 0.5);
-      camera.position.add(v);
-      controls.target.add(v);
-
-      // 카메라 로컬 Y축 (상하)
-      v.setFromMatrixColumn(camera.matrix, 1);
-      v.multiplyScalar(panUpDist * 0.5);
-      camera.position.add(v);
-      controls.target.add(v);
-
-      controls.update();
-    }
-
-    function zoomCameraOnly(scaleDelta) {
-      if (!scaleDelta || Math.abs(scaleDelta - 1) < 0.002) return;
-      const offset = camera.position.clone().sub(controls.target);
-      offset.multiplyScalar(1 / scaleDelta);
-      offset.clampLength(1, 500);
-      camera.position.copy(controls.target).add(offset);
-      controls.update();
-    }
-
-    drawCanvas.addEventListener('touchstart', (e) => {
-      if (currentMode !== 'draw') return;
-      e.preventDefault();
-
-      // 손가락 2개 이상 터치 시: 진행 중인 필기 취소 후 도면 이동 모드 진입
-      if (e.touches.length >= 2) {
-        if (isDrawing) {
-          isDrawing = false;
-          activeStroke = null;
-          activePointerId = null;
-          renderAllStrokes();
-        }
-        isTwoFingerPanning = true;
-        const t0 = e.touches[0];
-        const t1 = e.touches[1];
-        lastPanMidX = (t0.clientX + t1.clientX) / 2;
-        lastPanMidY = (t0.clientY + t1.clientY) / 2;
-        lastPinchDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
-      }
-    }, { passive: false });
-
-    drawCanvas.addEventListener('touchmove', (e) => {
-      if (currentMode !== 'draw') return;
-      e.preventDefault();
-
-      if (isTwoFingerPanning && e.touches.length >= 2) {
-        const t0 = e.touches[0];
-        const t1 = e.touches[1];
-        const midX = (t0.clientX + t1.clientX) / 2;
-        const midY = (t0.clientY + t1.clientY) / 2;
-        const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
-
-        const dx = midX - lastPanMidX;
-        const dy = midY - lastPanMidY;
-
-        panCameraAndMarkup(dx, dy);
-        if (lastPinchDist > 0) {
-          zoomCameraOnly(dist / lastPinchDist);
-        }
-
-        lastPanMidX = midX;
-        lastPanMidY = midY;
-        lastPinchDist = dist;
-      }
-    }, { passive: false });
-
-    drawCanvas.addEventListener('touchend', (e) => {
-      if (currentMode !== 'draw') return;
-      e.preventDefault();
-      if (e.touches.length < 2) {
-        isTwoFingerPanning = false;
-      }
-    }, { passive: false });
-
-    // ==========================================
-    // 6. Apple Pencil 포인터 입력 및 더블 탭 지우개 전환
-    // ==========================================
-    function selectTool(toolName) {
-      if (toolName !== 'eraser') {
-        previousDrawTool = toolName;
-      }
-      currentTool = toolName;
+    // ---- 도구 전환 / 펜슬 더블탭 ----
+    function setTool(t) {
+      currentTool = t;
       document.querySelectorAll('#drawToolbar [data-tool]').forEach((b) => {
-        b.classList.toggle('active', b.dataset.tool === toolName);
+        b.classList.toggle('active', b.dataset.tool === t);
       });
     }
 
-    function toggleEraserByDoubleTap() {
-      if (currentMode !== 'draw') return;
+    function toggleEraser() {
       if (currentTool === 'eraser') {
-        selectTool(previousDrawTool || 'pen');
-        showToast('펜 모드로 전환되었습니다');
+        setTool(prevTool);
+        showToast('펜으로 전환');
       } else {
-        selectTool('eraser');
-        showToast('획 지우개 모드로 전환되었습니다');
+        prevTool = currentTool;
+        setTool('eraser');
+        showToast('획 지우개로 전환 (다시 두 번 탭하면 복귀)');
       }
     }
 
-    // 1) Apple Pencil 하드웨어 더블 탭 감지 (iPadOS Safari에서 키보드 단축키 e/Backspace로 전달되는 경우 대응)
-    window.addEventListener('keydown', (e) => {
-      if (currentMode !== 'draw') return;
-      if (e.key === 'e' || e.key === 'E' || e.key === 'Backspace') {
-        e.preventDefault();
-        toggleEraserByDoubleTap();
-      }
-    });
+    // ---- 두 손가락 이동: 3D 카메라 + 필기 레이어를 함께 이동 ----
+    function centroid() {
+      const v = [...touches.values()].slice(0, 2);
+      return { x: (v[0].x + v[1].x) / 2, y: (v[0].y + v[1].y) / 2 };
+    }
 
-    // 2) Apple Pencil 캔버스 빠른 더블 탭 감지 (어떤 세대 펜슬에서도 즉시 동작)
-    let lastPencilTapTime = 0;
-    let lastPencilTapX = 0;
-    let lastPencilTapY = 0;
+    function panCamera(dx, dy) {
+      const dist = camera.position.distanceTo(controls.target);
+      const upp = 2 * dist * Math.tan((camera.fov * Math.PI / 180) / 2) / window.innerHeight;
+      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+      const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+      const off = right.multiplyScalar(-dx * upp).add(up.multiplyScalar(dy * upp));
+      camera.position.add(off);
+      controls.target.add(off);
+      controls.update();
+    }
+
+    function doPan(dx, dy) {
+      panX += dx;
+      panY += dy;
+      panCamera(dx, dy);
+      redraw();
+    }
+
+    // iPadOS Safari의 스크롤·바운스·스크리블 제스처 개입 원천 차단
+    ['touchstart', 'touchmove', 'touchend'].forEach((evtName) => {
+      drawCanvas.addEventListener(evtName, (e) => {
+        if (currentMode === 'draw') e.preventDefault();
+      }, { passive: false });
+    });
 
     drawCanvas.addEventListener('pointerdown', (e) => {
       if (currentMode !== 'draw') return;
-      if (isTwoFingerPanning) return;
 
-      // Pencil 전용 모드일 때 손가락(touch) 무시 (두 손가락 이동은 위 touchstart에서 처리됨)
-      if (pencilOnly && e.pointerType !== 'pen') return;
-
-      e.preventDefault();
-
-      // 빠른 더블 탭 판정 (300ms 이내, 18px 이내)
-      const now = Date.now();
-      const distFromLastTap = Math.hypot(e.clientX - lastPencilTapX, e.clientY - lastPencilTapY);
-      if (now - lastPencilTapTime < 300 && distFromLastTap < 18) {
-        lastPencilTapTime = 0;
-        // 직전 첫 번째 탭으로 찍힌 점 취소
-        if (strokes.length > 0 && strokes[strokes.length - 1].points && strokes[strokes.length - 1].points.length <= 2) {
-          strokes.pop();
-          renderAllStrokes();
+      if (e.pointerType === 'touch') {
+        touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (touches.size >= 2 && !(isDrawing && downType === 'pen')) {
+          if (isDrawing) { isDrawing = false; activePointerId = null; curStroke = null; redraw(); }
+          panning = true;
+          panLast = centroid();
+          e.preventDefault();
+          return;
         }
-        toggleEraserByDoubleTap();
+      }
+
+      if (pencilOnly && e.pointerType !== 'pen') {
+        const id = e.pointerId;
+        setTimeout(() => {
+          if (touches.size === 1 && touches.has(id)) {
+            showToast('"Pencil 전용 ON": 한 손가락은 무시됩니다 (두 손가락 = 화면 이동)');
+          }
+        }, 300);
         return;
       }
-      lastPencilTapTime = now;
-      lastPencilTapX = e.clientX;
-      lastPencilTapY = e.clientY;
+      if (isDrawing || panning) return;
+
+      e.preventDefault();
+      try { drawCanvas.setPointerCapture(e.pointerId); } catch (_) {}
 
       isDrawing = true;
       activePointerId = e.pointerId;
+      downType = e.pointerType;
+      downT = performance.now();
+      travel = 0;
+      erasedThisGesture = false;
+      gestureTool = (e.pointerType === 'pen' && (e.buttons & 32)) ? 'eraser' : currentTool;
       const { x, y } = getCanvasCoords(e);
+      downX = x; downY = y;
+      downState = { strokes: strokes.slice(), undoLen: undoStack.length };
 
-      if (currentTool === 'eraser') {
-        isErasingDrag = true;
-        erasedInCurrentDrag = false;
-        eraseStrokesAt(x, y);
-        return;
-      }
-
-      const pressure = e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.5;
-      redoHistory.push([...strokes]);
-      if (redoHistory.length > 30) redoHistory.shift();
-
-      if (['line', 'arrow', 'rect'].includes(currentTool)) {
-        activeStroke = {
-          tool: currentTool,
-          color: currentColor,
-          width: baseLineWidth,
-          start: { x, y },
-          end: { x, y }
-        };
+      if (gestureTool === 'eraser') {
+        eraseAt(x, y);
       } else {
-        activeStroke = {
-          tool: currentTool,
-          color: currentColor,
-          width: baseLineWidth,
-          points: [{ x, y, p: pressure }]
-        };
+        const p = e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.5;
+        curStroke = { tool: gestureTool, color: currentColor, w: baseLineWidth, pts: [[x - panX, y - panY, p]] };
+        if (gestureTool === 'pen') drawIncremental(0); else redraw();
       }
-      renderAllStrokes();
     }, { passive: false });
 
     drawCanvas.addEventListener('pointermove', (e) => {
-      if (!isDrawing || currentMode !== 'draw' || isTwoFingerPanning) return;
-      if (activePointerId !== null && e.pointerId !== activePointerId) return;
+      if (currentMode !== 'draw') return;
 
+      if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
+        touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (panning && touches.size >= 2) {
+          const c = centroid();
+          doPan(c.x - panLast.x, c.y - panLast.y);
+          panLast = c;
+          e.preventDefault();
+          return;
+        }
+      }
+      if (panning || !isDrawing || e.pointerId !== activePointerId) return;
       e.preventDefault();
-      const { x, y } = getCanvasCoords(e);
 
-      if (currentTool === 'eraser' && isErasingDrag) {
-        eraseStrokesAt(x, y);
-        return;
+      let evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+      if (!evs.length) evs = [e];
+      const from = curStroke ? curStroke.pts.length : 0;
+
+      for (const ev of evs) {
+        const { x, y } = getCanvasCoords(ev);
+        travel = Math.max(travel, Math.hypot(x - downX, y - downY));
+        if (gestureTool === 'eraser') {
+          eraseAt(x, y);
+        } else if (gestureTool === 'pen' || gestureTool === 'marker') {
+          const p = ev.pointerType === 'pen' && ev.pressure > 0 ? ev.pressure : 0.5;
+          curStroke.pts.push([x - panX, y - panY, p]);
+        } else {
+          curStroke.pts[1] = [x - panX, y - panY, 0.5];
+        }
       }
-
-      if (!activeStroke) return;
-
-      if (['line', 'arrow', 'rect'].includes(activeStroke.tool)) {
-        activeStroke.end = { x, y };
-      } else {
-        const pressure = e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.5;
-        activeStroke.points.push({ x, y, p: pressure });
-      }
-      renderAllStrokes();
+      if (gestureTool === 'pen') drawIncremental(from);
+      else if (gestureTool !== 'eraser') redraw();
     }, { passive: false });
 
     function finishStroke(e) {
       if (!isDrawing) return;
-      if (e && e.pointerId !== undefined && activePointerId !== null && e.pointerId !== activePointerId) {
-        return;
-      }
-      if (activeStroke) {
-        strokes.push(activeStroke);
-        activeStroke = null;
-      }
+      if (e && e.pointerId !== undefined && activePointerId !== null && e.pointerId !== activePointerId) return;
+      const s = curStroke;
       isDrawing = false;
-      isErasingDrag = false;
-      erasedInCurrentDrag = false;
       activePointerId = null;
-      renderAllStrokes();
+      curStroke = null;
+
+      if (e && e.type === 'pointercancel') { redraw(); return; }
+
+      // 펜슬 더블탭(화면을 펜슬로 빠르게 두 번 탭) → 지우개 ↔ 펜 전환
+      const now = performance.now();
+      const isTap = e && downType === 'pen' && travel < 8 && now - downT < 300 && gestureTool === currentTool;
+      if (isTap) {
+        if (lastTap && now - lastTap.t < 450 && Math.hypot(downX - lastTap.x, downY - lastTap.y) < 50) {
+          strokes = lastTap.state.strokes;
+          undoStack.length = lastTap.state.undoLen;
+          lastTap = null;
+          toggleEraser();
+          redraw();
+          return;
+        }
+        lastTap = { t: now, x: downX, y: downY, state: downState };
+      } else {
+        lastTap = null;
+      }
+
+      if (s && gestureTool !== 'eraser') {
+        pushUndo();
+        strokes.push(s);
+      }
+      redraw();
     }
 
-    drawCanvas.addEventListener('pointerup', finishStroke);
-    drawCanvas.addEventListener('pointercancel', finishStroke);
-    drawCanvas.addEventListener('pointerleave', finishStroke);
-    window.addEventListener('pointerup', finishStroke);
-    window.addEventListener('pointercancel', finishStroke);
+    function onPointerEnd(e) {
+      if (e.pointerType === 'touch') {
+        touches.delete(e.pointerId);
+        if (touches.size < 2) { panning = false; panLast = null; }
+      }
+      finishStroke(e);
+    }
+    window.addEventListener('pointerup', onPointerEnd);
+    window.addEventListener('pointercancel', onPointerEnd);
 
     // ==========================================
-    // 7. UI 컨트롤 및 모드 전환 바인딩
+    // 5. UI 컨트롤 및 모드 전환 바인딩
     // ==========================================
     const modeOrbitBtn = document.getElementById('modeOrbit');
     const modeDrawBtn = document.getElementById('modeDraw');
@@ -995,7 +903,6 @@
 
     function setMode(mode) {
       finishStroke();
-      isTwoFingerPanning = false;
       currentMode = mode;
       if (mode === 'orbit') {
         modeOrbitBtn.classList.add('active');
@@ -1011,32 +918,21 @@
         drawToolbar.classList.remove('hidden');
         viewToolbar.classList.add('hidden');
         controls.enabled = false;
-        showToast('필기 모드 (두 손가락 드래그로 도면 이동 가능)');
+        showToast(pencilOnly ? '필기 모드: Pencil로 쓰기 · 두 손가락으로 화면 이동 · Pencil 더블탭=지우개' : '필기 모드: 한 손가락/Pencil로 쓰기 · 두 손가락으로 화면 이동');
       }
     }
 
     modeOrbitBtn.addEventListener('click', () => setMode('orbit'));
     modeDrawBtn.addEventListener('click', () => setMode('draw'));
 
-    // 뷰 프리셋 버튼 (뷰 전환 시 필기 오프셋 초기화)
+    // 뷰 프리셋 버튼
     document.querySelectorAll('#viewToolbar [data-view]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        panOffsetX = 0;
-        panOffsetY = 0;
-        renderAllStrokes();
-        fitCameraToModel(btn.dataset.view);
-      });
+      btn.addEventListener('click', () => fitCameraToModel(btn.dataset.view));
     });
-
-    document.getElementById('btnFit').addEventListener('click', () => {
-      panOffsetX = 0;
-      panOffsetY = 0;
-      renderAllStrokes();
-      fitCameraToModel('iso');
-    });
-
+    document.getElementById('btnFit').addEventListener('click', () => fitCameraToModel('iso'));
     document.getElementById('btnSample').addEventListener('click', loadSampleModel);
 
+    // 와이어프레임 & 배경 전환
     document.getElementById('btnWireframe').addEventListener('click', (e) => {
       wireframeMode = !wireframeMode;
       e.target.classList.toggle('active', wireframeMode);
@@ -1056,7 +952,7 @@
 
     // 필기 도구 선택
     document.querySelectorAll('#drawToolbar [data-tool]').forEach((btn) => {
-      btn.addEventListener('click', () => selectTool(btn.dataset.tool));
+      btn.addEventListener('click', () => setTool(btn.dataset.tool));
     });
 
     // 색상 선택
@@ -1066,41 +962,40 @@
         dot.classList.add('active');
         currentColor = dot.dataset.color;
         if (currentTool === 'eraser') {
-          selectTool(previousDrawTool || 'pen');
+          document.querySelector('#drawToolbar [data-tool="pen"]').click();
         }
       });
     });
 
+    // 굵기 조절
     document.getElementById('strokeWidth').addEventListener('input', (e) => {
       baseLineWidth = Number(e.target.value);
     });
 
+    // Pencil 전용 토글
     const btnPencilOnly = document.getElementById('btnPencilOnly');
     btnPencilOnly.addEventListener('click', () => {
       pencilOnly = !pencilOnly;
       btnPencilOnly.classList.toggle('active', pencilOnly);
       btnPencilOnly.textContent = pencilOnly ? 'Pencil 전용 ON' : 'Pencil 전용 OFF';
-      showToast(pencilOnly ? '팜 리젝션 ON (두 손가락 이동은 허용)' : '팜 리젝션 OFF: 한 손가락 필기 허용');
+      showToast(pencilOnly ? '팜 리젝션 ON: Apple Pencil만 인식' : '팜 리젝션 OFF: 손가락 필기 허용');
     });
 
     // Undo / Clear
     document.getElementById('btnUndo').addEventListener('click', () => {
-      if (redoHistory.length === 0) return;
-      strokes = redoHistory.pop();
-      renderAllStrokes();
+      if (undoStack.length === 0) return;
+      strokes = undoStack.pop();
+      redraw();
     });
 
     document.getElementById('btnClear').addEventListener('click', () => {
-      if (strokes.length === 0) return;
-      redoHistory.push([...strokes]);
+      pushUndo();
       strokes = [];
-      panOffsetX = 0;
-      panOffsetY = 0;
-      renderAllStrokes();
+      redraw();
       showToast('필기 레이어가 초기화되었습니다');
     });
 
-    // 스냅샷 합성 저장
+    // 스냅샷 합성 저장 (3D + 2D 필기 레이어)
     document.getElementById('btnSnapshot').addEventListener('click', () => {
       renderer.render(scene, camera);
       const exportCanvas = document.createElement('canvas');
@@ -1118,6 +1013,7 @@
       showToast('3D + 필기 스냅샷이 저장되었습니다');
     });
 
+    // 리사이즈 및 렌더 루프
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
