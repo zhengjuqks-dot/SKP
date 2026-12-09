@@ -591,7 +591,7 @@
     const undoStack = [];
 
     function resizeDrawCanvas() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       const tempCanvas = document.createElement('canvas');
       tempCanvas.width = drawCanvas.width;
       tempCanvas.height = drawCanvas.height;
@@ -614,9 +614,28 @@
       }
     }
 
+    // getImageData(수십 MB CPU 복사) 대신 캔버스 복사(drawImage, GPU) 사용 → iPad 멈춤/튕김 방지
+    function snapshotCanvas() {
+      const c = document.createElement('canvas');
+      c.width = drawCanvas.width;
+      c.height = drawCanvas.height;
+      c.getContext('2d').drawImage(drawCanvas, 0, 0);
+      return c;
+    }
+
+    function restoreCanvas(snap) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+      ctx.drawImage(snap, 0, 0, drawCanvas.width, drawCanvas.height);
+      ctx.restore();
+    }
+
     function saveUndoState() {
-      if (undoStack.length >= 25) undoStack.shift();
-      undoStack.push(ctx.getImageData(0, 0, drawCanvas.width, drawCanvas.height));
+      if (undoStack.length >= 5) undoStack.shift();
+      undoStack.push(snapshotCanvas());
     }
 
     function getCanvasCoords(e) {
@@ -658,9 +677,13 @@
       if (currentMode !== 'draw') return;
 
       // Pencil 전용 모드일 때 손가락/손바닥(touch) 무시
-      if (pencilOnly && e.pointerType !== 'pen') return;
+      if (pencilOnly && e.pointerType !== 'pen') {
+        showToast('현재 "Pencil 전용 ON" - 손가락/일반 펜은 무시됩니다 (입력: ' + e.pointerType + '). 하단 버튼으로 끌 수 있어요');
+        return;
+      }
 
       e.preventDefault();
+      try { drawCanvas.setPointerCapture(e.pointerId); } catch (_) {}
 
       isDrawing = true;
       activePointerId = e.pointerId;
@@ -672,7 +695,7 @@
       startY = lastY = y;
 
       if (['line', 'arrow', 'rect'].includes(currentTool)) {
-        snapshotBeforeShape = ctx.getImageData(0, 0, drawCanvas.width, drawCanvas.height);
+        snapshotBeforeShape = undoStack[undoStack.length - 1];
       } else {
         ctx.save();
         if (currentTool === 'eraser') {
@@ -725,7 +748,7 @@
         ctx.lineTo(x, y);
         ctx.stroke();
       } else if (snapshotBeforeShape) {
-        ctx.putImageData(snapshotBeforeShape, 0, 0);
+        restoreCanvas(snapshotBeforeShape);
         ctx.globalCompositeOperation = 'source-over';
         ctx.globalAlpha = 1.0;
         ctx.strokeStyle = currentColor;
@@ -863,8 +886,7 @@
     // Undo / Clear
     document.getElementById('btnUndo').addEventListener('click', () => {
       if (undoStack.length === 0) return;
-      const prev = undoStack.pop();
-      ctx.putImageData(prev, 0, 0);
+      restoreCanvas(undoStack.pop());
     });
 
     document.getElementById('btnClear').addEventListener('click', () => {
@@ -881,7 +903,7 @@
       exportCanvas.height = glCanvas.height;
       const eCtx = exportCanvas.getContext('2d');
       eCtx.drawImage(glCanvas, 0, 0);
-      eCtx.drawImage(drawCanvas, 0, 0);
+      eCtx.drawImage(drawCanvas, 0, 0, exportCanvas.width, exportCanvas.height);
 
       const link = document.createElement('a');
       const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
