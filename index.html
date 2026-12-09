@@ -305,7 +305,8 @@
   <div class="top-bar">
     <div class="toolbar-group">
       <label class="btn btn-primary" for="modelInput">📂 모델 열기</label>
-      <input type="file" id="modelInput" accept=".glb,.gltf,.obj,.stl,.dae,.skp" style="display:none" />
+      <!-- iPadOS 파일 앱 비활성화 방지를 위해 accept 속성 제거 -->
+      <input type="file" id="modelInput" style="display:none" />
       <button class="btn" id="btnSample">샘플 복원</button>
     </div>
 
@@ -569,7 +570,7 @@
       } else if (ext === 'dae') {
         new THREE.ColladaLoader().load(url, (collada) => onLoaded(collada.scene));
       } else {
-        showToast('지원하지 않는 파일 형식입니다.');
+        showToast('지원하지 않는 파일 형식입니다 (.glb, .gltf, .obj, .stl, .dae)');
       }
 
       e.target.value = '';
@@ -643,7 +644,7 @@
       ctx.stroke();
     }
 
-    // [핵심 수정 1] iPadOS Safari의 스크롤·바운스·스크리블 제스처 개입 원천 차단
+    // iPadOS Safari의 스크롤·바운스·스크리블 제스처 개입 원천 차단
     ['touchstart', 'touchmove', 'touchend'].forEach((evtName) => {
       drawCanvas.addEventListener(evtName, (e) => {
         if (currentMode === 'draw') {
@@ -652,7 +653,7 @@
       }, { passive: false });
     });
 
-    // [핵심 수정 2] Pointer Events + 활성 포인터 ID 엄격 관리
+    // Pointer Events + 활성 포인터 ID 엄격 관리
     drawCanvas.addEventListener('pointerdown', (e) => {
       if (currentMode !== 'draw') return;
 
@@ -661,7 +662,6 @@
 
       e.preventDefault();
 
-      // 이전 스트로크가 비정상 종료되었을 경우를 대비해 즉시 덮어쓰기 초기화
       isDrawing = true;
       activePointerId = e.pointerId;
 
@@ -674,7 +674,6 @@
       if (['line', 'arrow', 'rect'].includes(currentTool)) {
         snapshotBeforeShape = ctx.getImageData(0, 0, drawCanvas.width, drawCanvas.height);
       } else {
-        // 점 찍기(탭) 즉시 반영
         ctx.save();
         if (currentTool === 'eraser') {
           ctx.globalCompositeOperation = 'destination-out';
@@ -753,7 +752,6 @@
       lastY = y;
     }, { passive: false });
 
-    // [핵심 수정 3] 모든 종료/취소/이탈 이벤트에서 포인터 잠금 완전 해제
     function finishStroke(e) {
       if (!isDrawing) return;
       if (e && e.pointerId !== undefined && activePointerId !== null && e.pointerId !== activePointerId) {
