@@ -9,9 +9,10 @@
   <style>
     :root {
       --bg-dark: #121418;
-      --panel-bg: rgba(24, 27, 33, 0.88);
-      --border-color: rgba(255, 255, 255, 0.12);
+      --panel-bg: rgba(24, 27, 33, 0.90);
+      --border-color: rgba(255, 255, 255, 0.14);
       --accent: #3b82f6;
+      --eraser-accent: #ef4444;
       --text-main: #f3f4f6;
       --text-muted: #9ca3af;
     }
@@ -101,11 +102,11 @@
     .btn {
       appearance: none;
       border: 1px solid transparent;
-      background: rgba(255, 255, 255, 0.06);
+      background: rgba(255, 255, 255, 0.07);
       color: var(--text-main);
       font-size: 13px;
       font-weight: 600;
-      padding: 8px 11px;
+      padding: 8px 12px;
       border-radius: 9px;
       cursor: pointer;
       display: inline-flex;
@@ -113,11 +114,11 @@
       justify-content: center;
       gap: 5px;
       white-space: nowrap;
-      transition: background 0.15s, border-color 0.15s;
+      transition: transform 0.1s, background 0.15s, border-color 0.15s;
     }
 
     .btn:active {
-      transform: scale(0.97);
+      transform: scale(0.95);
     }
 
     .btn.active {
@@ -146,7 +147,7 @@
     }
 
     .mode-btn {
-      padding: 8px 15px;
+      padding: 8px 16px;
       border-radius: 8px;
       font-size: 14px;
       font-weight: 700;
@@ -162,30 +163,95 @@
       box-shadow: 0 2px 8px rgba(59, 130, 246, 0.45);
     }
 
-    /* 하단 컨트롤 바 */
+    /* 왼손 엄지 전용 좌측 세로 퀵 툴바 (필기 모드용) */
+    .left-thumb-dock {
+      position: fixed;
+      left: max(14px, env(safe-area-inset-left));
+      bottom: max(22px, env(safe-area-inset-bottom));
+      z-index: 25;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      background: var(--panel-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-color);
+      border-radius: 18px;
+      padding: 10px 8px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    }
+
+    .thumb-btn {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-main);
+      min-width: 68px;
+      min-height: 46px;
+      padding: 8px 10px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 700;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      cursor: pointer;
+      transition: transform 0.1s, background 0.15s;
+    }
+
+    .thumb-btn:active {
+      transform: scale(0.94);
+    }
+
+    .thumb-btn.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: rgba(255, 255, 255, 0.3);
+      box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4);
+    }
+
+    .thumb-btn[data-tool="eraser"].active {
+      background: var(--eraser-accent);
+      box-shadow: 0 4px 12px rgba(239, 68, 68, 0.45);
+    }
+
+    .thumb-divider {
+      height: 1px;
+      width: 100%;
+      background: var(--border-color);
+      margin: 2px 0;
+    }
+
+    /* 하단 컨트롤 바 (색상/굵기/뷰 옵션) */
     .bottom-bar {
       position: fixed;
-      bottom: max(14px, env(safe-area-inset-bottom));
+      bottom: max(22px, env(safe-area-inset-bottom));
       left: 50%;
       transform: translateX(-50%);
       z-index: 20;
       display: flex;
       align-items: center;
-      gap: 7px;
+      gap: 8px;
       background: var(--panel-bg);
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
       border: 1px solid var(--border-color);
       border-radius: 16px;
-      padding: 8px 12px;
-      max-width: calc(100vw - 24px);
+      padding: 8px 14px;
+      max-width: calc(100vw - 210px);
       overflow-x: auto;
       box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
     }
 
+    .bottom-bar.full-center {
+      max-width: calc(100vw - 24px);
+    }
+
     .color-dot {
-      width: 25px;
-      height: 25px;
+      width: 28px;
+      height: 28px;
       border-radius: 50%;
       border: 2px solid rgba(255, 255, 255, 0.25);
       cursor: pointer;
@@ -214,7 +280,7 @@
     }
 
     input[type="range"] {
-      width: 68px;
+      width: 72px;
       accent-color: var(--accent);
     }
 
@@ -332,8 +398,21 @@
     </div>
   </div>
 
-  <!-- 하단 3D 뷰 프리셋 바 -->
-  <div class="bottom-bar" id="viewToolbar">
+  <!-- 왼손 엄지 전용 좌측 퀵 도크 (필기 모드 활성화 시 표시) -->
+  <div class="left-thumb-dock hidden" id="leftThumbDock">
+    <button class="thumb-btn active" data-tool="pen">✏️ 펜</button>
+    <button class="thumb-btn" data-tool="marker">🖍 형광펜</button>
+    <button class="thumb-btn" data-tool="dimension">📏 치수선</button>
+    <button class="thumb-btn" data-tool="line">╱ 직선</button>
+    <button class="thumb-btn" data-tool="arrow">↗ 화살표</button>
+    <button class="thumb-btn" data-tool="rect">▭ 사각형</button>
+    <div class="thumb-divider"></div>
+    <button class="thumb-btn" data-tool="eraser">🧹 획 지우개</button>
+    <button class="thumb-btn" id="btnUndo">↩ 취소</button>
+  </div>
+
+  <!-- 하단 3D 뷰 프리셋 바 (3D 탐색 모드용) -->
+  <div class="bottom-bar full-center" id="viewToolbar">
     <button class="btn" data-view="iso">ISO 등각</button>
     <button class="btn" data-view="top">TOP 평면</button>
     <button class="btn" data-view="front">FRONT 정면</button>
@@ -342,18 +421,8 @@
     <button class="btn" id="btnFit">화면 맞춤</button>
   </div>
 
-  <!-- 하단 Pencil 필기 툴바 -->
-  <div class="bottom-bar hidden" id="drawToolbar">
-    <button class="btn active" data-tool="pen">펜</button>
-    <button class="btn" data-tool="marker">형광펜</button>
-    <button class="btn" data-tool="dimension">📏 치수선</button>
-    <button class="btn" data-tool="line">직선</button>
-    <button class="btn" data-tool="arrow">화살표</button>
-    <button class="btn" data-tool="rect">사각형</button>
-    <button class="btn" data-tool="eraser">획 지우개</button>
-
-    <div class="divider"></div>
-
+  <!-- 하단 색상·굵기·옵션 바 (필기 모드용) -->
+  <div class="bottom-bar hidden" id="drawSubToolbar">
     <div class="color-dot active" data-color="#ff3b30" style="background:#ff3b30;"></div>
     <div class="color-dot" data-color="#ffcc00" style="background:#ffcc00;"></div>
     <div class="color-dot" data-color="#34c759" style="background:#34c759;"></div>
@@ -370,7 +439,6 @@
     <div class="divider"></div>
 
     <button class="btn active" id="btnFingerOrbit" title="필기 모드 중 손가락으로 3D 회전/이동 허용">🖐 손가락 뷰 ON</button>
-    <button class="btn" id="btnUndo">↩</button>
     <button class="btn btn-danger" id="btnClear">전체 지움</button>
   </div>
 
@@ -410,9 +478,8 @@
     const toastEl = document.getElementById('toast');
 
     let currentMode = 'orbit'; // 'orbit' | 'draw'
-    let allowFingerViewInDraw = true; // 필기 모드 중 손가락으로 3D 회전/이동/줌 허용
-    let currentTool = 'pen'; // 'pen' | 'marker' | 'dimension' | 'line' | 'arrow' | 'rect' | 'eraser'
-    let previousDrawTool = 'pen';
+    let allowFingerViewInDraw = true;
+    let currentTool = 'pen';
     let currentColor = '#ff3b30';
     let baseLineWidth = 3;
     let darkBg = true;
@@ -462,7 +529,7 @@
 
     let activeModel = null;
     let modelSizeDiag = 15;
-    let modelFloorY = 0; // 모델의 바닥 높이(Y) 기준
+    let modelFloorY = 0;
 
     const markupGroup = new THREE.Group();
     scene.add(markupGroup);
@@ -641,7 +708,6 @@
         }
       }
 
-      // 1) 3D 모델 표면에 닿으면 해당 표면 좌표 + 법선 미세 오프셋 적용
       if (activeModel) {
         const intersects = raycaster.intersectObject(activeModel, true);
         if (intersects.length > 0) {
@@ -658,10 +724,9 @@
         }
       }
 
-      // 2) 모델 바깥 여백(허공) 필기 시: 도면 바닥(Y = modelFloorY) 평면에 우선 스냅
+      // 여백(허공) 필기 시 도면 바닥(Y = modelFloorY) 평면에 스냅
       floorGroundPlane.set(new THREE.Vector3(0, 1, 0), -modelFloorY);
       const floorHit = new THREE.Vector3();
-      // 카메라가 수평(정면/측면)에 너무 가까워 바닥과 교차점이 과도하게 멀어질 때만 카메라 수직 평면 사용
       if (Math.abs(raycaster.ray.direction.y) > 0.14 && raycaster.ray.intersectPlane(floorGroundPlane, floorHit)) {
         if (floorHit.distanceTo(controls.target) < modelSizeDiag * 3.5) {
           floorHit.y += offsetAmt;
@@ -669,7 +734,6 @@
         }
       }
 
-      // 정면/측면 뷰에서 바깥 여백을 그릴 때는 모델 중심을 지나는 정면 평면에 투영
       camera.getWorldDirection(camViewDir);
       camViewPlane.setFromNormalAndCoplanarPoint(camViewDir.clone().negate(), controls.target);
       const fallbackHit = new THREE.Vector3();
@@ -711,7 +775,6 @@
       canvas.width = Math.ceil(metrics.width + padX * 2);
       canvas.height = Math.ceil(fontSize + padY * 2);
 
-      // 반투명 다크 배지 배경 + 컬러 테두리
       ctx2d.fillStyle = 'rgba(18, 20, 24, 0.88)';
       ctx2d.strokeStyle = colorHex;
       ctx2d.lineWidth = 4 * dpr;
@@ -804,11 +867,9 @@
           const headLen = Math.min(len * 0.35, Math.max(radius * 6, modelSizeDiag * 0.02));
           const headRadius = headLen * 0.38;
 
-          // 양끝 화살표
           addConeHead(group, pEnd, dir, headLen, headRadius, mat);
           addConeHead(group, pStart, dir.clone().negate(), headLen, headRadius, mat);
 
-          // 양끝 직각 보조선 (Tick)
           const upVec = new THREE.Vector3(0, 1, 0);
           let perp = new THREE.Vector3().crossVectors(dir, upVec);
           if (perp.lengthSq() < 0.001) {
@@ -819,7 +880,6 @@
           addSegmentMesh(group, pStart.clone().addScaledVector(perp, -tickHalf), pStart.clone().addScaledVector(perp, tickHalf), radius * 0.85, mat);
           addSegmentMesh(group, pEnd.clone().addScaledVector(perp, -tickHalf), pEnd.clone().addScaledVector(perp, tickHalf), radius * 0.85, mat);
 
-          // 치수 텍스트 라벨 스프라이트 (중앙 약간 위)
           const labelStr = stroke.dimText || `${Math.round(len * 1000)}`;
           const midPt = new THREE.Vector3().addVectors(pStart, pEnd).multiplyScalar(0.5);
           midPt.y += Math.max(radius * 5, modelSizeDiag * 0.025);
@@ -832,7 +892,6 @@
         const p2 = pts[pts.length - 1];
         const diag = new THREE.Vector3().subVectors(p2, p0);
 
-        // 바닥 평면(Y 차이 거의 없음)이면 XZ 직교 사각형, 아니면 카메라 기준 직교 사각형
         let p1, p3;
         if (Math.abs(diag.y) < 0.02) {
           p1 = new THREE.Vector3(p2.x, p0.y, p0.z);
@@ -893,6 +952,13 @@
       rebuildAll3DMarkups();
     }
 
+    function undoLastStroke() {
+      if (redoStack3D.length === 0) return;
+      strokes3D = redoStack3D.pop();
+      rebuildAll3DMarkups();
+      showToast('실행 취소되었습니다');
+    }
+
     function erase3DStrokeAtScreen(clientX, clientY) {
       if (strokes3D.length === 0) return;
       const rect = glCanvas.getBoundingClientRect();
@@ -944,15 +1010,10 @@
     // ==========================================
     // 6. 필기 모드 중 손가락 터치 -> OrbitControls(3D 뷰 회전/이동/줌) 직접 전달
     // ==========================================
-    // inputOverlay에 touchstart/touchmove/touchend가 들어올 때
-    // 손가락 터치(e.touches)를 OrbitControls가 listening 중인 glCanvas로 그대로 위임
     function forwardTouchToOrbitControls(e) {
       if (currentMode !== 'draw' || !allowFingerViewInDraw) return;
-
-      // Apple Pencil이 닿아 필기 중일 때는 카메라 움직임 잠금
       if (isDrawing) return;
 
-      // TouchList 중 touchType === 'stylus'가 섞여 있지 않은 순수 손가락 터치일 때만 뷰 제어 허용
       for (let i = 0; i < e.touches.length; i++) {
         if (e.touches[i].touchType === 'stylus') return;
       }
@@ -978,41 +1039,23 @@
     });
 
     // ==========================================
-    // 7. Apple Pencil 입력 & 빠른 더블 탭 전환 & 치수 입력 모달
+    // 7. Apple Pencil 전용 포인터 입력 (액정 더블탭 오작동 제거)
     // ==========================================
     function selectTool(toolName) {
-      if (toolName !== 'eraser') {
-        previousDrawTool = toolName;
-      }
       currentTool = toolName;
-      document.querySelectorAll('#drawToolbar [data-tool]').forEach((b) => {
+      document.querySelectorAll('#leftThumbDock [data-tool]').forEach((b) => {
         b.classList.toggle('active', b.dataset.tool === toolName);
       });
     }
 
-    function toggleEraserByDoubleTap() {
-      if (currentMode !== 'draw') return;
-      if (currentTool === 'eraser') {
-        selectTool(previousDrawTool || 'pen');
-        showToast('펜 모드로 전환되었습니다');
-      } else {
-        selectTool('eraser');
-        showToast('획 지우개 모드로 전환되었습니다');
-      }
-    }
-
+    // iPadOS Safari에서 Apple Pencil 2세대 본체 옆면 더블탭 시 시스템 Undo(Cmd+Z)로 전달되는 경우 자동 연동
     window.addEventListener('keydown', (e) => {
-      if (currentMode !== 'draw') return;
       if (document.getElementById('dimModal').classList.contains('open')) return;
-      if (e.key === 'e' || e.key === 'E' || e.key === 'Backspace') {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        toggleEraserByDoubleTap();
+        undoLastStroke();
       }
     });
-
-    let lastPencilTapTime = 0;
-    let lastPencilTapX = 0;
-    let lastPencilTapY = 0;
 
     // 치수선 입력 모달 처리
     let pendingDimensionStroke = null;
@@ -1055,29 +1098,11 @@
 
     inputOverlay.addEventListener('pointerdown', (e) => {
       if (currentMode !== 'draw') return;
-
-      // 필기 모드에서 입력 도구는 오직 Apple Pencil('pen')만 반응 (손가락은 뷰 회전/이동용)
+      // 오직 Apple Pencil('pen')만 필기/지우개 입력으로 처리 (손가락은 3D 뷰 회전/이동용)
       if (e.pointerType !== 'pen') return;
 
       e.preventDefault();
-      // 펜슬이 닿는 순간 손가락 카메라 회전 잠금
       controls.enabled = false;
-
-      // 빠른 더블 탭 감지 (300ms 이내, 18px 이내) -> 펜 <-> 획 지우개 전환
-      const now = Date.now();
-      const distFromLastTap = Math.hypot(e.clientX - lastPencilTapX, e.clientY - lastPencilTapY);
-      if (now - lastPencilTapTime < 300 && distFromLastTap < 18) {
-        lastPencilTapTime = 0;
-        if (strokes3D.length > 0 && strokes3D[strokes3D.length - 1].points3D.length <= 2) {
-          strokes3D.pop();
-          rebuildAll3DMarkups();
-        }
-        toggleEraserByDoubleTap();
-        return;
-      }
-      lastPencilTapTime = now;
-      lastPencilTapX = e.clientX;
-      lastPencilTapY = e.clientY;
 
       isDrawing = true;
       activePointerId = e.pointerId;
@@ -1094,7 +1119,6 @@
 
       const hit = screenTo3DPoint(e.clientX, e.clientY);
 
-      // 도형/치수선 도구는 시작점이 바닥(Y≈modelFloorY)이면 바닥 평면 유지, 아니면 시작점 기준 카메라 평면 고정
       if (['line', 'arrow', 'rect', 'dimension'].includes(currentTool)) {
         if (!hit.onSurface && Math.abs(hit.point.y - modelFloorY) < 0.05) {
           activeShapePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -hit.point.y);
@@ -1181,7 +1205,6 @@
       activeShapePlane = null;
       rebuildAll3DMarkups();
 
-      // 치수선 작성이 완료되면 사용자가 원하는 수치(예: 2200)를 바로 수정할 수 있도록 팝업 표시
       if (completedStroke && completedStroke.tool === 'dimension' && completedStroke.points3D.length >= 2) {
         openDimensionModal(completedStroke);
       }
@@ -1199,7 +1222,8 @@
     const modeOrbitBtn = document.getElementById('modeOrbit');
     const modeDrawBtn = document.getElementById('modeDraw');
     const viewToolbar = document.getElementById('viewToolbar');
-    const drawToolbar = document.getElementById('drawToolbar');
+    const drawSubToolbar = document.getElementById('drawSubToolbar');
+    const leftThumbDock = document.getElementById('leftThumbDock');
 
     function setMode(mode) {
       finishStroke();
@@ -1209,16 +1233,18 @@
         modeDrawBtn.classList.remove('active');
         inputOverlay.classList.remove('active-draw');
         viewToolbar.classList.remove('hidden');
-        drawToolbar.classList.add('hidden');
+        drawSubToolbar.classList.add('hidden');
+        leftThumbDock.classList.add('hidden');
         controls.enabled = true;
       } else {
         modeDrawBtn.classList.add('active');
         modeOrbitBtn.classList.remove('active');
         inputOverlay.classList.add('active-draw');
-        drawToolbar.classList.remove('hidden');
+        drawSubToolbar.classList.remove('hidden');
+        leftThumbDock.classList.remove('hidden');
         viewToolbar.classList.add('hidden');
         controls.enabled = allowFingerViewInDraw;
-        showToast('Pencil 필기 + 손가락 3D 회전/이동 동시 사용 가능');
+        showToast('좌측 엄지 바에서 도구 전환 · 손가락으로 3D 회전/이동');
       }
     }
 
@@ -1249,7 +1275,7 @@
       scene.background = new THREE.Color(darkBg ? 0x121418 : 0xe5e7eb);
     });
 
-    document.querySelectorAll('#drawToolbar [data-tool]').forEach((btn) => {
+    document.querySelectorAll('#leftThumbDock [data-tool]').forEach((btn) => {
       btn.addEventListener('click', () => selectTool(btn.dataset.tool));
     });
 
@@ -1259,7 +1285,7 @@
         dot.classList.add('active');
         currentColor = dot.dataset.color;
         if (currentTool === 'eraser') {
-          selectTool(previousDrawTool || 'pen');
+          selectTool('pen');
         }
       });
     });
@@ -1274,14 +1300,10 @@
       btnFingerOrbit.classList.toggle('active', allowFingerViewInDraw);
       btnFingerOrbit.textContent = allowFingerViewInDraw ? '🖐 손가락 뷰 ON' : '🖐 손가락 뷰 OFF';
       controls.enabled = allowFingerViewInDraw;
-      showToast(allowFingerViewInDraw ? '손가락 3D 회전/이동 허용' : '손가락 3D 회전 잠금 (필기 고정)');
+      showToast(allowFingerViewInDraw ? '손가락 3D 회전/이동 허용' : '손가락 3D 회전 잠금');
     });
 
-    document.getElementById('btnUndo').addEventListener('click', () => {
-      if (redoStack3D.length === 0) return;
-      strokes3D = redoStack3D.pop();
-      rebuildAll3DMarkups();
-    });
+    document.getElementById('btnUndo').addEventListener('click', undoLastStroke);
 
     document.getElementById('btnClear').addEventListener('click', () => {
       if (strokes3D.length === 0) return;
