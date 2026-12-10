@@ -1,1334 +1,710 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>iPad 3D Viewer & Apple Pencil CAD Markup</title>
-  <style>
-    :root {
-      --bg-dark: #121418;
-      --panel-bg: rgba(24, 27, 33, 0.90);
-      --border-color: rgba(255, 255, 255, 0.14);
-      --accent: #3b82f6;
-      --eraser-accent: #ef4444;
-      --text-main: #f3f4f6;
-      --text-muted: #9ca3af;
-    }
-
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      -webkit-tap-highlight-color: transparent;
-      -webkit-touch-callout: none;
-      -webkit-user-select: none;
-      user-select: none;
-    }
-
-    html, body {
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      background-color: var(--bg-dark);
-      color: var(--text-main);
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Apple SD Gothic Neo", sans-serif;
-      overscroll-behavior: none;
-      touch-action: none;
-    }
-
-    #viewport-container {
-      position: fixed;
-      inset: 0;
-      width: 100vw;
-      height: 100vh;
-      overflow: hidden;
-    }
-
-    #glCanvas, #inputOverlay {
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      display: block;
-    }
-
-    #glCanvas {
-      z-index: 1;
-      touch-action: none;
-    }
-
-    #inputOverlay {
-      z-index: 2;
-      pointer-events: none;
-      touch-action: none;
-    }
-
-    #inputOverlay.active-draw {
-      pointer-events: auto;
-      cursor: crosshair;
-    }
-
-    /* 상단 메인 툴바 */
-    .top-bar {
-      position: fixed;
-      top: max(12px, env(safe-area-inset-top));
-      left: 12px;
-      right: 12px;
-      z-index: 20;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      pointer-events: none;
-    }
-
-    .toolbar-group {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      background: var(--panel-bg);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      border: 1px solid var(--border-color);
-      border-radius: 14px;
-      padding: 6px 8px;
-      pointer-events: auto;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-    }
-
-    .btn {
-      appearance: none;
-      border: 1px solid transparent;
-      background: rgba(255, 255, 255, 0.07);
-      color: var(--text-main);
-      font-size: 13px;
-      font-weight: 600;
-      padding: 8px 12px;
-      border-radius: 9px;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 5px;
-      white-space: nowrap;
-      transition: transform 0.1s, background 0.15s, border-color 0.15s;
-    }
-
-    .btn:active {
-      transform: scale(0.95);
-    }
-
-    .btn.active {
-      background: var(--accent);
-      color: #ffffff;
-      border-color: rgba(255, 255, 255, 0.25);
-    }
-
-    .btn-primary {
-      background: var(--accent);
-      color: #fff;
-    }
-
-    .btn-danger {
-      background: rgba(239, 68, 68, 0.18);
-      color: #fca5a5;
-      border-color: rgba(239, 68, 68, 0.3);
-    }
-
-    .mode-switch {
-      display: flex;
-      background: rgba(0, 0, 0, 0.45);
-      padding: 3px;
-      border-radius: 11px;
-      border: 1px solid var(--border-color);
-    }
-
-    .mode-btn {
-      padding: 8px 16px;
-      border-radius: 8px;
-      font-size: 14px;
-      font-weight: 700;
-      border: none;
-      background: transparent;
-      color: var(--text-muted);
-      cursor: pointer;
-    }
-
-    .mode-btn.active {
-      background: var(--accent);
-      color: #fff;
-      box-shadow: 0 2px 8px rgba(59, 130, 246, 0.45);
-    }
-
-    /* 왼손 엄지 전용 좌측 세로 퀵 툴바 (필기 모드용) */
-    .left-thumb-dock {
-      position: fixed;
-      left: max(14px, env(safe-area-inset-left));
-      bottom: max(22px, env(safe-area-inset-bottom));
-      z-index: 25;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      background: var(--panel-bg);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      border: 1px solid var(--border-color);
-      border-radius: 18px;
-      padding: 10px 8px;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
-    }
-
-    .thumb-btn {
-      appearance: none;
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      background: rgba(255, 255, 255, 0.06);
-      color: var(--text-main);
-      min-width: 68px;
-      min-height: 46px;
-      padding: 8px 10px;
-      border-radius: 12px;
-      font-size: 13px;
-      font-weight: 700;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 2px;
-      cursor: pointer;
-      transition: transform 0.1s, background 0.15s;
-    }
-
-    .thumb-btn:active {
-      transform: scale(0.94);
-    }
-
-    .thumb-btn.active {
-      background: var(--accent);
-      color: #fff;
-      border-color: rgba(255, 255, 255, 0.3);
-      box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4);
-    }
-
-    .thumb-btn[data-tool="eraser"].active {
-      background: var(--eraser-accent);
-      box-shadow: 0 4px 12px rgba(239, 68, 68, 0.45);
-    }
-
-    .thumb-divider {
-      height: 1px;
-      width: 100%;
-      background: var(--border-color);
-      margin: 2px 0;
-    }
-
-    /* 하단 컨트롤 바 */
-    .bottom-bar {
-      position: fixed;
-      bottom: max(22px, env(safe-area-inset-bottom));
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 20;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      background: var(--panel-bg);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      border: 1px solid var(--border-color);
-      border-radius: 16px;
-      padding: 8px 14px;
-      max-width: calc(100vw - 210px);
-      overflow-x: auto;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-    }
-
-    .bottom-bar.full-center {
-      max-width: calc(100vw - 24px);
-    }
-
-    .color-dot {
-      width: 28px;
-      height: 28px;
-      border-radius: 50%;
-      border: 2px solid rgba(255, 255, 255, 0.25);
-      cursor: pointer;
-      flex-shrink: 0;
-    }
-
-    .color-dot.active {
-      transform: scale(1.18);
-      border-color: #ffffff;
-      box-shadow: 0 0 0 2px var(--accent);
-    }
-
-    .divider {
-      width: 1px;
-      height: 22px;
-      background: var(--border-color);
-      flex-shrink: 0;
-    }
-
-    .slider-wrap {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 12px;
-      color: var(--text-muted);
-    }
-
-    input[type="range"] {
-      width: 72px;
-      accent-color: var(--accent);
-    }
-
-    #toast {
-      position: fixed;
-      top: 72px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 30;
-      background: rgba(17, 24, 39, 0.92);
-      color: #fff;
-      padding: 8px 16px;
-      border-radius: 20px;
-      font-size: 13px;
-      font-weight: 500;
-      border: 1px solid var(--border-color);
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.2s;
-    }
-
-    #toast.show {
-      opacity: 1;
-    }
-
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      z-index: 50;
-      background: rgba(0, 0, 0, 0.72);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 20px;
-    }
-
-    .modal-backdrop.open {
-      display: flex;
-    }
-
-    .modal-card {
-      background: #1e222b;
-      border: 1px solid var(--border-color);
-      border-radius: 16px;
-      padding: 22px;
-      max-width: 440px;
-      width: 100%;
-      line-height: 1.55;
-    }
-
-    .modal-card h3 {
-      font-size: 17px;
-      margin-bottom: 10px;
-      color: #fff;
-    }
-
-    .modal-card p {
-      font-size: 13.5px;
-      color: #d1d5db;
-      margin-bottom: 10px;
-    }
-
-    .dim-input {
-      width: 100%;
-      padding: 10px 12px;
-      border-radius: 10px;
-      border: 1px solid var(--border-color);
-      background: #121418;
-      color: #fff;
-      font-size: 16px;
-      margin: 8px 0 14px;
-      -webkit-user-select: text;
-      user-select: text;
-    }
-
-    .hidden {
-      display: none !important;
-    }
-  </style>
-
-  <!-- Three.js & Loaders -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/ColladaLoader.js"></script>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<title>iPad 3D Viewer & Apple Pencil CAD Markup</title>
+<meta name="claude:search" content="A 3D model viewer for iPad with Apple Pencil markup. Load glb, gltf, obj, stl or dae files, orbit the model with fingers, and draw pens, arrows, rectangles and dimension lines directly on the 3D surface. Dark CAD-style interface with a unit selector." />
+<style>
+:root{--bg:#121418;--panel:rgba(24,27,33,.9);--bd:rgba(255,255,255,.14);--ac:#3b82f6;--er:#ef4444;--tx:#f3f4f6;--mu:#9ca3af;color-scheme:dark}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--tx);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Apple SD Gothic Neo",sans-serif;overscroll-behavior:none;touch-action:none}
+#glCanvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.top-bar{position:fixed;top:max(12px,env(safe-area-inset-top));left:12px;right:12px;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:8px;pointer-events:none}
+.grp{display:flex;align-items:center;gap:6px;background:var(--panel);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--bd);border-radius:14px;padding:6px 8px;pointer-events:auto;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.btn{appearance:none;border:1px solid transparent;background:rgba(255,255,255,.07);color:var(--tx);font-size:13px;font-weight:600;padding:8px 12px;border-radius:9px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
+.btn:active,.tb:active{transform:scale(.95)}
+.btn.active{background:var(--ac);color:#fff}
+.btn-primary{background:var(--ac);color:#fff}
+.btn-danger{background:rgba(239,68,68,.18);color:#fca5a5;border-color:rgba(239,68,68,.3)}
+select{background:rgba(255,255,255,.07);color:var(--tx);border:1px solid var(--bd);border-radius:9px;padding:8px 6px;font-size:13px;font-weight:600}
+.mode-switch{display:flex;background:rgba(0,0,0,.45);padding:3px;border-radius:11px;border:1px solid var(--bd)}
+.mode-btn{padding:8px 16px;border-radius:8px;font-size:14px;font-weight:700;border:none;background:transparent;color:var(--mu);cursor:pointer}
+.mode-btn.active{background:var(--ac);color:#fff}
+.dock{position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(22px,env(safe-area-inset-bottom));z-index:25;display:flex;flex-direction:column;gap:8px;background:var(--panel);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid var(--bd);border-radius:18px;padding:10px 8px;box-shadow:0 12px 32px rgba(0,0,0,.5)}
+.tb{appearance:none;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.06);color:var(--tx);min-width:68px;min-height:46px;padding:8px 10px;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer}
+.tb.active{background:var(--ac);color:#fff}
+.tb[data-tool=eraser].active{background:var(--er)}
+.sep{height:1px;background:var(--bd);margin:2px 0}
+.bottom-bar{position:fixed;bottom:max(22px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:8px;background:var(--panel);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--bd);border-radius:16px;padding:8px 14px;max-width:calc(100vw - 210px);overflow-x:auto;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.bottom-bar.wide{max-width:calc(100vw - 24px)}
+.dot{width:28px;height:28px;border-radius:50%;border:2px solid rgba(255,255,255,.25);cursor:pointer;flex-shrink:0}
+.dot.active{transform:scale(1.18);border-color:#fff;box-shadow:0 0 0 2px var(--ac)}
+.vr{width:1px;height:22px;background:var(--bd);flex-shrink:0}
+.sl{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mu)}
+input[type=range]{width:72px;accent-color:var(--ac)}
+#toast{position:fixed;top:72px;left:50%;transform:translateX(-50%);z-index:30;background:rgba(17,24,39,.92);color:#fff;padding:8px 16px;border-radius:20px;font-size:13px;border:1px solid var(--bd);opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.show{opacity:1}
+.mb{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;padding:20px}
+.mb.open{display:flex}
+.mc{background:#1e222b;border:1px solid var(--bd);border-radius:16px;padding:22px;max-width:440px;width:100%;line-height:1.55}
+.mc h3{font-size:17px;margin-bottom:10px}
+.mc p{font-size:13.5px;color:#d1d5db;margin-bottom:10px}
+.dim-input{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--bd);background:#121418;color:#fff;font-size:16px;margin:8px 0 14px;-webkit-user-select:text;user-select:text}
+.hidden{display:none!important}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/ColladaLoader.js"></script>
 </head>
 <body>
+<canvas id="glCanvas"></canvas>
 
-  <div id="viewport-container">
-    <canvas id="glCanvas"></canvas>
-    <div id="inputOverlay"></div>
+<div class="top-bar">
+  <div class="grp">
+    <label class="btn btn-primary" for="modelInput">📂 모델 열기</label>
+    <input type="file" id="modelInput" style="display:none" />
+    <button class="btn" id="btnSample">샘플</button>
+    <select id="unitSel" title="모델 단위 (치수 자동 계산 기준)">
+      <option value="m">단위 m</option><option value="cm">단위 cm</option><option value="mm">단위 mm</option><option value="in">단위 inch</option><option value="ft">단위 ft</option>
+    </select>
   </div>
-
-  <!-- 상단 툴바 -->
-  <div class="top-bar">
-    <div class="toolbar-group">
-      <label class="btn btn-primary" for="modelInput">📂 모델 열기</label>
-      <input type="file" id="modelInput" style="display:none" />
-      <button class="btn" id="btnSample">샘플 복원</button>
-    </div>
-
-    <div class="toolbar-group">
-      <div class="mode-switch">
-        <button class="mode-btn active" id="modeOrbit">🧊 3D 탐색</button>
-        <button class="mode-btn" id="modeDraw">✏️ Pencil 필기</button>
-      </div>
-    </div>
-
-    <div class="toolbar-group">
-      <button class="btn" id="btnWireframe">와이어</button>
-      <button class="btn" id="btnBgToggle">배경</button>
-      <button class="btn btn-primary" id="btnSnapshot">📸 스냅샷</button>
+  <div class="grp">
+    <div class="mode-switch">
+      <button class="mode-btn active" id="modeOrbit">🧊 3D 탐색</button>
+      <button class="mode-btn" id="modeDraw">✏️ Pencil 필기</button>
     </div>
   </div>
-
-  <!-- 왼손 엄지 전용 좌측 퀵 도크 (필기 모드 활성화 시 표시) -->
-  <div class="left-thumb-dock hidden" id="leftThumbDock">
-    <button class="thumb-btn active" data-tool="pen">✏️ 펜</button>
-    <button class="thumb-btn" data-tool="marker">🖍 형광펜</button>
-    <button class="thumb-btn" data-tool="dimension">📏 치수선</button>
-    <button class="thumb-btn" data-tool="line">╱ 직선</button>
-    <button class="thumb-btn" data-tool="arrow">↗ 화살표</button>
-    <button class="thumb-btn" data-tool="rect">▭ 사각형</button>
-    <div class="thumb-divider"></div>
-    <button class="thumb-btn" data-tool="eraser">🧹 획 지우개</button>
-    <button class="thumb-btn" id="btnUndo">↩ 취소</button>
+  <div class="grp">
+    <button class="btn" id="btnWireframe">와이어</button>
+    <button class="btn" id="btnBgToggle">배경</button>
+    <button class="btn btn-primary" id="btnSnapshot">📸 스냅샷</button>
   </div>
+</div>
 
-  <!-- 하단 3D 뷰 프리셋 바 (3D 탐색 모드용) -->
-  <div class="bottom-bar full-center" id="viewToolbar">
-    <button class="btn" data-view="iso">ISO 등각</button>
-    <button class="btn" data-view="top">TOP 평면</button>
-    <button class="btn" data-view="front">FRONT 정면</button>
-    <button class="btn" data-view="side">SIDE 측면</button>
-    <div class="divider"></div>
-    <button class="btn" id="btnFit">화면 맞춤</button>
+<div class="dock hidden" id="leftThumbDock">
+  <button class="tb active" data-tool="pen">✏️ 펜</button>
+  <button class="tb" data-tool="marker">🖍 형광펜</button>
+  <button class="tb" data-tool="dimension">📏 치수선</button>
+  <button class="tb" data-tool="line">╱ 직선</button>
+  <button class="tb" data-tool="arrow">↗ 화살표</button>
+  <button class="tb" data-tool="rect">▭ 사각형</button>
+  <div class="sep"></div>
+  <button class="tb" data-tool="eraser">🧹 획 지우개</button>
+  <button class="tb" id="btnUndo">↩ 취소</button>
+</div>
+
+<div class="bottom-bar wide" id="viewToolbar">
+  <button class="btn" data-view="iso">ISO 등각</button>
+  <button class="btn" data-view="top">TOP 평면</button>
+  <button class="btn" data-view="front">FRONT 정면</button>
+  <button class="btn" data-view="side">SIDE 측면</button>
+  <div class="vr"></div>
+  <button class="btn" id="btnFit">화면 맞춤</button>
+</div>
+
+<div class="bottom-bar hidden" id="drawSubToolbar">
+  <div class="dot active" data-color="#ff3b30" style="background:#ff3b30"></div>
+  <div class="dot" data-color="#ffcc00" style="background:#ffcc00"></div>
+  <div class="dot" data-color="#34c759" style="background:#34c759"></div>
+  <div class="dot" data-color="#38bdf8" style="background:#38bdf8"></div>
+  <div class="dot" data-color="#ffffff" style="background:#ffffff"></div>
+  <div class="vr"></div>
+  <div class="sl"><span>굵기</span><input type="range" id="strokeWidth" min="1" max="20" value="3" /></div>
+  <div class="vr"></div>
+  <button class="btn active" id="btnFingerOrbit">🖐 손가락 뷰 ON</button>
+  <button class="btn btn-danger" id="btnClear">전체 지움</button>
+</div>
+
+<div id="toast"></div>
+
+<div class="mb" id="skpModal">
+  <div class="mc">
+    <h3>SketchUp (.skp) 변환 안내</h3>
+    <p>웹 브라우저에서는 원본 <b>.skp</b> 파일을 직접 열 수 없습니다.</p>
+    <p>SketchUp에서 <b>[파일 → 내보내기 → 3D 모델]</b>(iPad용 SketchUp도 내보내기 지원)로 <b>.glb</b>(권장), <b>.obj</b>, <b>.dae</b> 형식으로 저장한 뒤 불러와 주세요.</p>
+    <div style="text-align:right;margin-top:14px"><button class="btn btn-primary" id="closeSkpModal">확인</button></div>
   </div>
+</div>
 
-  <!-- 하단 색상·굵기·옵션 바 (필기 모드용) -->
-  <div class="bottom-bar hidden" id="drawSubToolbar">
-    <div class="color-dot active" data-color="#ff3b30" style="background:#ff3b30;"></div>
-    <div class="color-dot" data-color="#ffcc00" style="background:#ffcc00;"></div>
-    <div class="color-dot" data-color="#34c759" style="background:#34c759;"></div>
-    <div class="color-dot" data-color="#38bdf8" style="background:#38bdf8;"></div>
-    <div class="color-dot" data-color="#ffffff" style="background:#ffffff;"></div>
-
-    <div class="divider"></div>
-
-    <div class="slider-wrap">
-      <span>굵기</span>
-      <input type="range" id="strokeWidth" min="1" max="20" value="3" />
-    </div>
-
-    <div class="divider"></div>
-
-    <button class="btn active" id="btnFingerOrbit" title="필기 모드 중 손가락으로 3D 회전/이동 허용">🖐 손가락 뷰 ON</button>
-    <button class="btn btn-danger" id="btnClear">전체 지움</button>
-  </div>
-
-  <div id="toast"></div>
-
-  <!-- .skp 안내 모달 -->
-  <div class="modal-backdrop" id="skpModal">
-    <div class="modal-card">
-      <h3>SketchUp (.skp) 변환 안내</h3>
-      <p>웹 브라우저에서는 보안 및 엔진 구조상 원본 <b>.skp</b> 바이너리 파일을 직접 열 수 없습니다.</p>
-      <p>SketchUp 상단 메뉴에서 <b>[파일 → 내보내기 → 3D 모델]</b>을 선택한 뒤 <b>.glb</b>, <b>.gltf</b>, <b>.obj</b>, 또는 <b>.dae</b> 형식으로 저장한 파일을 불러와 주세요.</p>
-      <div style="text-align:right; margin-top:14px;">
-        <button class="btn btn-primary" id="closeSkpModal">확인</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- 치수 라벨 입력 모달 -->
-  <div class="modal-backdrop" id="dimModal">
-    <div class="modal-card">
-      <h3>📏 치수 텍스트 입력</h3>
-      <p>표시할 치수 값을 입력하거나 자동 측정된 값을 그대로 사용하세요.</p>
-      <input type="text" id="dimTextInput" class="dim-input" placeholder="예: 2200" />
-      <div style="display:flex; justify-content:flex-end; gap:8px;">
-        <button class="btn" id="cancelDimBtn">취소</button>
-        <button class="btn btn-primary" id="confirmDimBtn">적용</button>
-      </div>
+<div class="mb" id="dimModal">
+  <div class="mc">
+    <h3>📏 치수 텍스트 입력</h3>
+    <p>자동 측정값(mm)을 그대로 쓰거나 직접 입력하세요. 값이 이상하면 상단의 모델 단위를 확인하세요.</p>
+    <input type="text" id="dimTextInput" class="dim-input" placeholder="예: 2200" />
+    <div style="display:flex;justify-content:flex-end;gap:8px">
+      <button class="btn" id="cancelDimBtn">취소</button>
+      <button class="btn btn-primary" id="confirmDimBtn">적용</button>
     </div>
   </div>
+</div>
 
-  <script>
-    // ==========================================
-    // 1. 공통 상태 관리
-    // ==========================================
-    const glCanvas = document.getElementById('glCanvas');
-    const inputOverlay = document.getElementById('inputOverlay');
-    const toastEl = document.getElementById('toast');
+<script>
+const $ = (id) => document.getElementById(id);
+const glCanvas = $('glCanvas'), toastEl = $('toast');
 
-    let currentMode = 'orbit'; // 'orbit' | 'draw'
-    let allowFingerViewInDraw = true;
-    let currentTool = 'pen';
-    let currentColor = '#ff3b30';
-    let baseLineWidth = 3;
-    let darkBg = true;
-    let wireframeMode = false;
+let mode = 'orbit', fingerView = true, tool = 'pen', color = '#ff3b30', lineW = 3;
+let darkBg = true, wire = false;
+const UNITS = { m: 1000, cm: 10, mm: 1, in: 25.4, ft: 304.8 }; // 1 모델 단위 = n mm
+let mmPerUnit = 1000;
 
-    function showToast(msg) {
-      toastEl.textContent = msg;
-      toastEl.classList.add('show');
-      clearTimeout(toastEl._timer);
-      toastEl._timer = setTimeout(() => toastEl.classList.remove('show'), 2200);
-    }
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastEl._t);
+  toastEl._t = setTimeout(() => toastEl.classList.remove('show'), 2400);
+}
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
 
-    // 브라우저 기본 더블클릭/제스처 확대 완전 차단
-    document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
-    document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+// ---------- Three.js 기본 ----------
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x121418);
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.05, 5000);
+camera.position.set(12, 10, 14);
+const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+renderer.setSize(innerWidth, innerHeight);
+const controls = new THREE.OrbitControls(camera, glCanvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.screenSpacePanning = true;
 
-    // ==========================================
-    // 2. Three.js 3D 뷰어 초기화
-    // ==========================================
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x121418);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x444455, 0.85));
+const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+dirLight.position.set(15, 25, 18);
+scene.add(dirLight);
+const gridHelper = new THREE.GridHelper(30, 30, 0x3b82f6, 0x2a2f3a);
+scene.add(gridHelper);
 
-    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.05, 5000);
-    camera.position.set(12, 10, 14);
+let activeModel = null, modelSizeDiag = 15, modelFloorY = 0;
+const markupGroup = new THREE.Group();
+scene.add(markupGroup);
 
-    const renderer = new THREE.WebGLRenderer({
-      canvas: glCanvas,
-      antialias: true,
-      preserveDrawingBuffer: true
+function clearActiveModel() {
+  if (activeModel) { scene.remove(activeModel); disposeObj(activeModel); activeModel = null; }
+}
+function updateModelMetrics() {
+  if (!activeModel) { modelSizeDiag = 15; modelFloorY = 0; return; }
+  const box = new THREE.Box3().setFromObject(activeModel);
+  modelSizeDiag = Math.max(box.getSize(new THREE.Vector3()).length(), 1);
+  modelFloorY = isFinite(box.min.y) ? box.min.y : 0;
+  gridHelper.position.y = modelFloorY;
+}
+function fitCamera(view = 'iso') {
+  if (!activeModel) return;
+  const box = new THREE.Box3().setFromObject(activeModel);
+  const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
+  const m = Math.max(s.x, s.y, s.z, 2), d = m * 1.65;
+  controls.target.copy(c);
+  if (view === 'top') camera.position.set(c.x, c.y + d * 1.2, c.z + 0.01);
+  else if (view === 'front') camera.position.set(c.x, c.y + m * 0.2, c.z + d);
+  else if (view === 'side') camera.position.set(c.x + d, c.y + m * 0.2, c.z);
+  else camera.position.set(c.x + d * 0.85, c.y + d * 0.7, c.z + d * 0.85);
+  camera.lookAt(c);
+  controls.update();
+}
+
+function loadSampleModel() {
+  clearActiveModel();
+  wipeStrokes();
+  const g = new THREE.Group();
+  const mk = (c, r) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
+  const box = (w, h, d, mat, x, y, z) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z); g.add(m);
+  };
+  const wall = mk(0xe5e7eb, 0.6);
+  box(10, 0.3, 8, mk(0x374151, 0.8), 0, 0.15, 0);
+  box(10, 3.4, 0.25, wall, 0, 1.85, -3.875);
+  box(0.25, 3.4, 8, wall, -4.875, 1.85, 0);
+  box(3.6, 0.9, 1.2, mk(0xb45309, 0.5), -1.2, 0.75, -1.2);
+  box(0.08, 2.6, 4.2, new THREE.MeshPhysicalMaterial({ color: 0x60a5fa, transparent: true, opacity: 0.38, roughness: 0.1 }), 1.8, 1.6, 0.5);
+  activeModel = g;
+  scene.add(g);
+  updateModelMetrics();
+  setUnit('m', true);
+  fitCamera();
+  toast('기본 샘플 모델 (단위: m)');
+}
+
+// ---------- 단위 ----------
+const unitSel = $('unitSel');
+function setUnit(u, silent) {
+  mmPerUnit = UNITS[u] || 1000;
+  unitSel.value = u;
+  for (const s of strokes3D) if (s.tool === 'dimension' && !s.manual) refreshStroke(s);
+  if (!silent) toast('모델 단위: ' + u + ' (치수는 mm로 표시)');
+}
+unitSel.addEventListener('change', () => setUnit(unitSel.value));
+const autoDim = (s) => Math.round(s.points3D[0].distanceTo(s.points3D[s.points3D.length - 1]) * mmPerUnit);
+
+// ---------- 파일 로드 ----------
+$('modelInput').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  const ext = f.name.split('.').pop().toLowerCase();
+  if (ext === 'skp') { $('skpModal').classList.add('open'); return; }
+  const url = URL.createObjectURL(f);
+  const done = () => URL.revokeObjectURL(url);
+  const fail = () => { done(); toast('불러오기 실패: ' + f.name + (ext === 'gltf' ? ' (.glb 권장)' : '')); };
+  const ok = (obj, unit) => {
+    clearActiveModel();
+    wipeStrokes();
+    obj.traverse((c) => {
+      if (c.isMesh && !c.material) c.material = new THREE.MeshStandardMaterial({ color: 0xd1d5db });
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.shadowMap.enabled = true;
+    activeModel = obj;
+    scene.add(obj);
+    updateModelMetrics();
+    setUnit(unit, true);
+    fitCamera();
+    done();
+    toast('로드 완료: ' + f.name + ' · 단위 ' + unit + ' 가정 (상단에서 변경)');
+  };
+  try {
+    if (ext === 'glb' || ext === 'gltf') new THREE.GLTFLoader().load(url, (r) => ok(r.scene, 'm'), undefined, fail);
+    else if (ext === 'obj') new THREE.OBJLoader().load(url, (o) => ok(o, 'in'), undefined, fail);
+    else if (ext === 'dae') new THREE.ColladaLoader().load(url, (r) => ok(r.scene, 'm'), undefined, fail);
+    else if (ext === 'stl') new THREE.STLLoader().load(url, (geo) => {
+      const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.5 }));
+      m.rotation.x = -Math.PI / 2;
+      const g = new THREE.Group(); g.add(m);
+      ok(g, 'mm');
+    }, undefined, fail);
+    else { done(); toast('지원 형식: .glb .gltf .obj .stl .dae'); }
+  } catch (err) { fail(); }
+});
+$('closeSkpModal').addEventListener('click', () => $('skpModal').classList.remove('open'));
 
-    const controls = new THREE.OrbitControls(camera, glCanvas);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
-    controls.screenSpacePanning = true;
+// ---------- Raycast ----------
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const viewPlane = new THREE.Plane();
+const viewDir = new THREE.Vector3();
 
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444455, 0.85);
-    hemiLight.position.set(0, 50, 0);
-    scene.add(hemiLight);
-
-    const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
-    dirLight.position.set(15, 25, 18);
-    dirLight.castShadow = true;
-    scene.add(dirLight);
-
-    const gridHelper = new THREE.GridHelper(30, 30, 0x3b82f6, 0x2a2f3a);
-    scene.add(gridHelper);
-
-    let activeModel = null;
-    let modelSizeDiag = 15;
-    let modelFloorY = 0;
-
-    const markupGroup = new THREE.Group();
-    scene.add(markupGroup);
-
-    function clearActiveModel() {
-      if (activeModel) {
-        scene.remove(activeModel);
-        activeModel = null;
-      }
+function screenTo3D(cx, cy, lockPlane = null) {
+  const r = glCanvas.getBoundingClientRect();
+  ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const off = Math.max(0.005, modelSizeDiag * 0.0014);
+  if (lockPlane) {
+    const v = new THREE.Vector3();
+    if (raycaster.ray.intersectPlane(lockPlane, v)) return { point: v, onSurface: false };
+  }
+  if (activeModel) {
+    const hits = raycaster.intersectObject(activeModel, true);
+    if (hits.length) {
+      const h = hits[0], p = h.point.clone();
+      if (h.face) p.addScaledVector(h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize(), off);
+      else { camera.getWorldDirection(viewDir); p.addScaledVector(viewDir, -off); }
+      return { point: p, onSurface: true };
     }
+  }
+  floorPlane.set(new THREE.Vector3(0, 1, 0), -modelFloorY);
+  const fh = new THREE.Vector3();
+  if (Math.abs(raycaster.ray.direction.y) > 0.14 && raycaster.ray.intersectPlane(floorPlane, fh) &&
+      fh.distanceTo(controls.target) < modelSizeDiag * 3.5) {
+    fh.y += off;
+    return { point: fh, onSurface: false };
+  }
+  camera.getWorldDirection(viewDir);
+  viewPlane.setFromNormalAndCoplanarPoint(viewDir.clone().negate(), controls.target);
+  const v = new THREE.Vector3();
+  if (raycaster.ray.intersectPlane(viewPlane, v)) return { point: v, onSurface: false };
+  return { point: controls.target.clone(), onSurface: false };
+}
 
-    function updateModelScaleMetrics() {
-      if (!activeModel) {
-        modelSizeDiag = 15;
-        modelFloorY = 0;
-        return;
-      }
-      const box = new THREE.Box3().setFromObject(activeModel);
-      const size = box.getSize(new THREE.Vector3());
-      modelSizeDiag = Math.max(size.length(), 1);
-      modelFloorY = isFinite(box.min.y) ? box.min.y : 0;
-      gridHelper.position.y = modelFloorY;
+// ---------- 마크업 지오메트리 (공유 단위 지오메트리 + 스케일) ----------
+const UNIT_CYL = new THREE.CylinderGeometry(1, 1, 1, 8, 1);
+const UNIT_SPH = new THREE.SphereGeometry(1, 8, 8);
+const UNIT_CONE = new THREE.ConeGeometry(1, 1, 12);
+const SHARED = new Set([UNIT_CYL, UNIT_SPH, UNIT_CONE]);
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+
+function disposeObj(o) {
+  o.traverse((c) => {
+    if (c.geometry && !c.isSprite && !SHARED.has(c.geometry)) c.geometry.dispose();
+    const m = c.material;
+    if (m) { if (m.map) m.map.dispose(); m.dispose(); }
+  });
+}
+
+function tubeRadius(w, marker) {
+  // 카메라 거리와 무관하게 모델 크기 기준의 고정 굵기 → 확대/축소 상태와 상관없이 같은 굵기
+  return Math.max(1e-4, w * modelSizeDiag * 0.0015 * (marker ? 2.8 : 0.9));
+}
+function newMat(s) {
+  const mk = s.tool === 'marker';
+  return new THREE.MeshBasicMaterial({ color: new THREE.Color(s.color), transparent: mk, opacity: mk ? 0.38 : 1 });
+}
+function addJoint(g, p, r, mat) {
+  const j = new THREE.Mesh(UNIT_SPH, mat);
+  j.position.copy(p); j.scale.setScalar(r); g.add(j);
+}
+const _d = new THREE.Vector3();
+function addSeg(g, a, b, r, mat) {
+  _d.subVectors(b, a);
+  const L = _d.length();
+  if (L < 1e-4) return;
+  const m = new THREE.Mesh(UNIT_CYL, mat);
+  m.position.copy(a).addScaledVector(_d, 0.5);
+  m.quaternion.setFromUnitVectors(Y_AXIS, _d.normalize());
+  m.scale.set(r, L, r);
+  g.add(m);
+  addJoint(g, b, r, mat);
+}
+function addCone(g, tip, dir, len, r, mat) {
+  const c = new THREE.Mesh(UNIT_CONE, mat);
+  c.quaternion.setFromUnitVectors(Y_AXIS, dir);
+  c.position.copy(tip).addScaledVector(dir, -len / 2);
+  c.scale.set(r, len, r);
+  g.add(c);
+}
+
+function makeLabel(text, colorHex, worldScale) {
+  const cv = document.createElement('canvas'), k = 2, fs = 36 * k;
+  const c = cv.getContext('2d');
+  c.font = `700 ${fs}px -apple-system, BlinkMacSystemFont, sans-serif`;
+  const px = 24 * k, py = 14 * k;
+  cv.width = Math.ceil(c.measureText(text).width + px * 2);
+  cv.height = Math.ceil(fs + py * 2);
+  c.fillStyle = 'rgba(18,20,24,.88)';
+  c.strokeStyle = colorHex;
+  c.lineWidth = 4 * k;
+  c.beginPath();
+  if (c.roundRect) c.roundRect(2 * k, 2 * k, cv.width - 4 * k, cv.height - 4 * k, 14 * k);
+  else c.rect(2 * k, 2 * k, cv.width - 4 * k, cv.height - 4 * k);
+  c.fill(); c.stroke();
+  c.font = `700 ${fs}px -apple-system, BlinkMacSystemFont, sans-serif`;
+  c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText(text, cv.width / 2, cv.height / 2 + 2);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.minFilter = THREE.LinearFilter;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+  const h = Math.max(worldScale * 0.065, 0.25);
+  sp.scale.set(h * cv.width / cv.height, h, 1);
+  return sp;
+}
+
+// 직선/화살표/사각형/치수선: 점이 2개뿐이라 매번 새로 만들어도 가볍다
+function buildShape(s) {
+  const g = new THREE.Group();
+  g.userData.strokeId = s.id;
+  const mat = s.mat = newMat(s), r = s.worldRadius, pts = s.points3D;
+  if (pts.length < 2) { addJoint(g, pts[0], r, mat); return g; }
+  const a = pts[0], b = pts[pts.length - 1];
+  const dir = new THREE.Vector3().subVectors(b, a), len = dir.length();
+  if (s.tool === 'line') addSeg(g, a, b, r, mat);
+  else if (s.tool === 'arrow') {
+    addSeg(g, a, b, r, mat);
+    if (len > r * 2) {
+      dir.normalize();
+      const hl = Math.min(len * 0.45, Math.max(r * 7, modelSizeDiag * 0.025));
+      addCone(g, b, dir, hl, hl * 0.42, mat);
     }
-
-    function loadSampleModel() {
-      clearActiveModel();
-      clearAll3DStrokes(false);
-      const group = new THREE.Group();
-
-      const floorMat = new THREE.MeshStandardMaterial({ color: 0x374151, roughness: 0.8 });
-      const wallMat = new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.6 });
-      const woodMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.5 });
-      const glassMat = new THREE.MeshPhysicalMaterial({
-        color: 0x60a5fa,
-        transparent: true,
-        opacity: 0.38,
-        roughness: 0.1
-      });
-
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(10, 0.3, 8), floorMat);
-      slab.position.y = 0.15;
-      slab.receiveShadow = true;
-      group.add(slab);
-
-      const backWall = new THREE.Mesh(new THREE.BoxGeometry(10, 3.4, 0.25), wallMat);
-      backWall.position.set(0, 1.85, -3.875);
-      backWall.castShadow = true;
-      backWall.receiveShadow = true;
-      group.add(backWall);
-
-      const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.25, 3.4, 8), wallMat);
-      leftWall.position.set(-4.875, 1.85, 0);
-      leftWall.castShadow = true;
-      leftWall.receiveShadow = true;
-      group.add(leftWall);
-
-      const counter = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.9, 1.2), woodMat);
-      counter.position.set(-1.2, 0.75, -1.2);
-      counter.castShadow = true;
-      group.add(counter);
-
-      const partition = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.6, 4.2), glassMat);
-      partition.position.set(1.8, 1.6, 0.5);
-      group.add(partition);
-
-      activeModel = group;
-      scene.add(activeModel);
-      updateModelScaleMetrics();
-      fitCameraToModel();
-      showToast('기본 건축 샘플 모델이 로드되었습니다');
+  } else if (s.tool === 'dimension') {
+    addSeg(g, a, b, r, mat);
+    if (len > r * 2) {
+      dir.normalize();
+      const hl = Math.min(len * 0.35, Math.max(r * 6, modelSizeDiag * 0.02)), hr = hl * 0.38;
+      addCone(g, b, dir, hl, hr, mat);
+      addCone(g, a, dir.clone().negate(), hl, hr, mat);
+      let perp = new THREE.Vector3().crossVectors(dir, Y_AXIS);
+      if (perp.lengthSq() < 0.001) perp.crossVectors(dir, new THREE.Vector3(1, 0, 0));
+      perp.normalize();
+      const th = hl * 1.1;
+      for (const p of [a, b]) addSeg(g, p.clone().addScaledVector(perp, -th), p.clone().addScaledVector(perp, th), r * 0.85, mat);
+      const label = s.manual && s.dimText ? s.dimText : String(autoDim(s));
+      const sp = makeLabel(label, s.color, modelSizeDiag);
+      sp.position.copy(a).add(b).multiplyScalar(0.5);
+      sp.position.y += Math.max(r * 5, modelSizeDiag * 0.025);
+      g.add(sp);
     }
-
-    function fitCameraToModel(viewType = 'iso') {
-      if (!activeModel) return;
-      const box = new THREE.Box3().setFromObject(activeModel);
-      const center = box.getCenter(new THREE.Vector3());
-      const size = box.getSize(new THREE.Vector3());
-      const maxDim = Math.max(size.x, size.y, size.z, 2);
-      const dist = maxDim * 1.65;
-
-      controls.target.copy(center);
-
-      if (viewType === 'top') {
-        camera.position.set(center.x, center.y + dist * 1.2, center.z + 0.01);
-      } else if (viewType === 'front') {
-        camera.position.set(center.x, center.y + maxDim * 0.2, center.z + dist);
-      } else if (viewType === 'side') {
-        camera.position.set(center.x + dist, center.y + maxDim * 0.2, center.z);
-      } else {
-        camera.position.set(center.x + dist * 0.85, center.y + dist * 0.7, center.z + dist * 0.85);
-      }
-      camera.lookAt(center);
-      controls.update();
+  } else if (s.tool === 'rect') {
+    const diff = new THREE.Vector3().subVectors(b, a);
+    let p1, p3;
+    if (Math.abs(diff.y) < 0.02) {
+      p1 = new THREE.Vector3(b.x, a.y, a.z);
+      p3 = new THREE.Vector3(a.x, a.y, b.z);
+    } else {
+      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0).normalize();
+      const rp = right.clone().multiplyScalar(diff.dot(right));
+      p1 = a.clone().add(rp);
+      p3 = a.clone().add(diff.clone().sub(rp));
     }
+    addSeg(g, a, p1, r, mat); addSeg(g, p1, b, r, mat); addSeg(g, b, p3, r, mat); addSeg(g, p3, a, r, mat);
+  }
+  return g;
+}
 
-    // ==========================================
-    // 3. 3D 파일 업로드 로더
-    // ==========================================
-    document.getElementById('modelInput').addEventListener('change', (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
+// 펜/형광펜: 그리는 동안은 세그먼트만 추가하고, 끝나면 메쉬 1개로 병합
+function mergeFreehand(g, mat) {
+  const pos = [], idx = [], v = new THREE.Vector3();
+  let off = 0;
+  for (const m of g.children) {
+    m.updateMatrix();
+    const p = m.geometry.attributes.position, ix = m.geometry.index;
+    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m.matrix); pos.push(v.x, v.y, v.z); }
+    for (let i = 0; i < ix.count; i++) idx.push(ix.getX(i) + off);
+    off += p.count;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+  geo.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
+  geo.computeBoundingSphere();
+  const out = new THREE.Group();
+  out.userData.strokeId = g.userData.strokeId;
+  out.add(new THREE.Mesh(geo, mat));
+  return out;
+}
 
-      const ext = file.name.split('.').pop().toLowerCase();
-      if (ext === 'skp') {
-        document.getElementById('skpModal').classList.add('open');
-        e.target.value = '';
-        return;
-      }
+// ---------- 스트로크 저장 / 실행 취소 ----------
+let strokes3D = [], undoStack = [];
+let cur = null, isDrawing = false, activeId = null, shapePlane = null, eraseCmd = null;
+const isFree = (t) => t === 'pen' || t === 'marker';
 
-      const url = URL.createObjectURL(file);
-      const onLoaded = (obj) => {
-        clearActiveModel();
-        clearAll3DStrokes(false);
-        obj.traverse((child) => {
-          if (child.isMesh) {
-            child.castShadow = true;
-            child.receiveShadow = true;
-            if (!child.material) {
-              child.material = new THREE.MeshStandardMaterial({ color: 0xd1d5db });
-            }
-          }
-        });
-        activeModel = obj;
-        scene.add(activeModel);
-        updateModelScaleMetrics();
-        fitCameraToModel('iso');
-        showToast(`로드 완료: ${file.name}`);
-        URL.revokeObjectURL(url);
-      };
+function pushCmd(c) { undoStack.push(c); if (undoStack.length > 100) undoStack.shift(); }
+function removeStroke(s) { strokes3D = strokes3D.filter((x) => x !== s); markupGroup.remove(s.group); }
+function refreshStroke(s) {
+  markupGroup.remove(s.group);
+  disposeObj(s.group);
+  s.group = buildShape(s);
+  markupGroup.add(s.group);
+}
+function wipeStrokes() {
+  cancelStroke();
+  const all = new Set(strokes3D);
+  for (const c of undoStack) (c.list || [c.s]).forEach((s) => all.add(s));
+  all.forEach((s) => { markupGroup.remove(s.group); disposeObj(s.group); });
+  strokes3D = []; undoStack = [];
+}
+function undo() {
+  const c = undoStack.pop();
+  if (!c) return;
+  if (c.type === 'add') removeStroke(c.s);
+  else c.list.forEach((s) => { strokes3D.push(s); markupGroup.add(s.group); });
+  toast('실행 취소');
+}
+function clearAll() {
+  if (!strokes3D.length) return;
+  const list = strokes3D.slice();
+  list.forEach((s) => markupGroup.remove(s.group));
+  strokes3D = [];
+  pushCmd({ type: 'restore', list });
+  toast('3D 필기가 전체 삭제되었습니다 (취소로 복원 가능)');
+}
 
-      if (ext === 'glb' || ext === 'gltf') {
-        new THREE.GLTFLoader().load(url, (gltf) => onLoaded(gltf.scene));
-      } else if (ext === 'obj') {
-        new THREE.OBJLoader().load(url, (obj) => onLoaded(obj));
-      } else if (ext === 'stl') {
-        new THREE.STLLoader().load(url, (geo) => {
-          const mat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.5 });
-          const mesh = new THREE.Mesh(geo, mat);
-          mesh.rotation.x = -Math.PI / 2;
-          onLoaded(mesh);
-        });
-      } else if (ext === 'dae') {
-        new THREE.ColladaLoader().load(url, (collada) => onLoaded(collada.scene));
-      } else {
-        showToast('지원하지 않는 파일 형식입니다 (.glb, .gltf, .obj, .stl, .dae)');
-      }
-
-      e.target.value = '';
-    });
-
-    document.getElementById('closeSkpModal').addEventListener('click', () => {
-      document.getElementById('skpModal').classList.remove('open');
-    });
-
-    // ==========================================
-    // 4. 3D 표면 & 여백 바닥 평면(Y=modelFloorY) Raycasting 엔진
-    // ==========================================
-    const raycaster = new THREE.Raycaster();
-    const pointerNDC = new THREE.Vector2();
-    const floorGroundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-    const camViewPlane = new THREE.Plane();
-    const camViewDir = new THREE.Vector3();
-
-    function screenTo3DPoint(clientX, clientY, lockPlane = null) {
-      const rect = glCanvas.getBoundingClientRect();
-      pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-      pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-
-      raycaster.setFromCamera(pointerNDC, camera);
-      const offsetAmt = Math.max(0.005, modelSizeDiag * 0.0014);
-
-      if (lockPlane) {
-        const hitVec = new THREE.Vector3();
-        if (raycaster.ray.intersectPlane(lockPlane, hitVec)) {
-          return { point: hitVec, onSurface: false };
-        }
-      }
-
-      if (activeModel) {
-        const intersects = raycaster.intersectObject(activeModel, true);
-        if (intersects.length > 0) {
-          const hit = intersects[0];
-          const pt = hit.point.clone();
-          if (hit.face) {
-            const worldNormal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
-            pt.addScaledVector(worldNormal, offsetAmt);
-          } else {
-            camera.getWorldDirection(camViewDir);
-            pt.addScaledVector(camViewDir, -offsetAmt);
-          }
-          return { point: pt, onSurface: true };
-        }
-      }
-
-      // 여백(허공) 필기 시 도면 바닥(Y = modelFloorY) 평면에 스냅
-      floorGroundPlane.set(new THREE.Vector3(0, 1, 0), -modelFloorY);
-      const floorHit = new THREE.Vector3();
-      if (Math.abs(raycaster.ray.direction.y) > 0.14 && raycaster.ray.intersectPlane(floorGroundPlane, floorHit)) {
-        if (floorHit.distanceTo(controls.target) < modelSizeDiag * 3.5) {
-          floorHit.y += offsetAmt;
-          return { point: floorHit, onSurface: false };
-        }
-      }
-
-      camera.getWorldDirection(camViewDir);
-      camViewPlane.setFromNormalAndCoplanarPoint(camViewDir.clone().negate(), controls.target);
-      const fallbackHit = new THREE.Vector3();
-      if (raycaster.ray.intersectPlane(camViewPlane, fallbackHit)) {
-        return { point: fallbackHit, onSurface: false };
-      }
-
-      return { point: controls.target.clone(), onSurface: false };
+function eraseAt(cx, cy) {
+  if (!strokes3D.length) return;
+  const r = glCanvas.getBoundingClientRect();
+  ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  let hit = null;
+  const hits = raycaster.intersectObjects(markupGroup.children, true);
+  if (hits.length) {
+    let o = hits[0].object;
+    while (o && !o.userData.strokeId) o = o.parent;
+    if (o) hit = strokes3D.find((s) => s.id === o.userData.strokeId) || null;
+  }
+  if (!hit) {
+    const pv = new THREE.Vector3();
+    let best = 24;
+    for (const s of strokes3D) for (const p of s.points3D) {
+      pv.copy(p).project(camera);
+      const d = Math.hypot((pv.x * 0.5 + 0.5) * r.width + r.left - cx, (-pv.y * 0.5 + 0.5) * r.height + r.top - cy);
+      if (d < best) { best = d; hit = s; }
     }
+  }
+  if (hit) {
+    removeStroke(hit);
+    if (!eraseCmd) { eraseCmd = { type: 'restore', list: [] }; pushCmd(eraseCmd); }
+    eraseCmd.list.push(hit);
+  }
+}
 
-    // ==========================================
-    // 5. 3D 입체 필기 메쉬 & 치수선 라벨 생성 & 획 지우개
-    // ==========================================
-    let strokes3D = [];
-    let redoStack3D = [];
-    let activeStrokeData = null;
-    let activeShapePlane = null;
-    let isDrawing = false;
-    let activePointerId = null;
-    let isErasingDrag = false;
-    let erasedInCurrentDrag = false;
+// ---------- 치수 입력 모달 ----------
+let pendingDim = null;
+const dimModal = $('dimModal'), dimInput = $('dimTextInput');
+function openDimModal(s) {
+  pendingDim = s;
+  dimInput.value = String(autoDim(s));
+  dimModal.classList.add('open');
+  setTimeout(() => { dimInput.focus(); dimInput.select(); }, 60);
+}
+$('confirmDimBtn').addEventListener('click', () => {
+  if (pendingDim) {
+    const v = dimInput.value.trim();
+    if (v && v !== String(autoDim(pendingDim))) { pendingDim.dimText = v; pendingDim.manual = true; refreshStroke(pendingDim); }
+  }
+  pendingDim = null;
+  dimModal.classList.remove('open');
+});
+$('cancelDimBtn').addEventListener('click', () => { pendingDim = null; dimModal.classList.remove('open'); });
+dimInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('confirmDimBtn').click(); });
 
-    function getWorldTubeRadius(strokeWidth, isMarker) {
-      const camDist = camera.position.distanceTo(controls.target);
-      const scaleFactor = Math.max(camDist * 0.0014, modelSizeDiag * 0.0006);
-      const mult = isMarker ? 2.8 : 0.9;
-      return Math.max(0.003, strokeWidth * scaleFactor * mult);
+// ---------- 펜 / 손가락 입력 분리 ----------
+// 펜 이벤트는 window 캡처 단계에서 가로채 OrbitControls에 도달하지 못하게 하고,
+// 손가락(touch)·마우스 이벤트는 그대로 OrbitControls로 흘려보낸다.
+// controls.enabled 는 모드·토글에서만 바꾸므로, 펜으로 그려도 손가락 뷰가 꺼지지 않는다.
+const penOn = (e) => mode === 'draw' && e.pointerType === 'pen';
+
+window.addEventListener('pointerdown', (e) => {
+  if (!penOn(e) || e.target !== glCanvas) return;
+  e.preventDefault(); e.stopPropagation();
+  if (isDrawing) return;
+  isDrawing = true; activeId = e.pointerId;
+  try { glCanvas.setPointerCapture(e.pointerId); } catch (_) {}
+  if (tool === 'eraser') { eraseCmd = null; eraseAt(e.clientX, e.clientY); return; }
+
+  const hit = screenTo3D(e.clientX, e.clientY);
+  shapePlane = null;
+  if (!isFree(tool)) {
+    if (!hit.onSurface && Math.abs(hit.point.y - modelFloorY) < 0.05) shapePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -hit.point.y);
+    else { camera.getWorldDirection(viewDir); shapePlane = new THREE.Plane().setFromNormalAndCoplanarPoint(viewDir.clone().negate(), hit.point); }
+  }
+  cur = { id: 's' + Date.now() + Math.random().toString(36).slice(2, 6), tool, color, width: lineW,
+          worldRadius: tubeRadius(lineW, tool === 'marker'), points3D: [hit.point], dimText: '', manual: false };
+  cur.mat = newMat(cur);
+  cur.group = new THREE.Group();
+  cur.group.userData.strokeId = cur.id;
+  addJoint(cur.group, hit.point, cur.worldRadius, cur.mat);
+  markupGroup.add(cur.group);
+}, { capture: true, passive: false });
+
+window.addEventListener('pointermove', (e) => {
+  if (!isDrawing || !penOn(e) || e.pointerId !== activeId) return;
+  e.preventDefault(); e.stopPropagation();
+  const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+  const list = evs.length ? evs : [e];
+  if (tool === 'eraser') { list.forEach((ev) => eraseAt(ev.clientX, ev.clientY)); return; }
+  if (!cur) return;
+  const pts = cur.points3D, r = cur.worldRadius;
+  if (isFree(cur.tool)) {
+    for (const ev of list) {
+      const p = screenTo3D(ev.clientX, ev.clientY, shapePlane).point;
+      const last = pts[pts.length - 1];
+      if (last.distanceTo(p) < r * 0.35) continue;
+      pts.push(p);
+      addSeg(cur.group, last, p, r, cur.mat); // 새 구간만 추가
     }
+  } else {
+    pts[1] = screenTo3D(e.clientX, e.clientY, shapePlane).point;
+    markupGroup.remove(cur.group);
+    disposeObj(cur.group);
+    cur.group = buildShape(cur);
+    markupGroup.add(cur.group);
+  }
+}, { capture: true, passive: false });
 
-    function createDimensionLabelSprite(text, colorHex, worldScale) {
-      const canvas = document.createElement('canvas');
-      const dpr = 2;
-      const fontSize = 36 * dpr;
-      const ctx2d = canvas.getContext('2d');
-      ctx2d.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif`;
-      const metrics = ctx2d.measureText(text);
-      const padX = 24 * dpr;
-      const padY = 14 * dpr;
-      canvas.width = Math.ceil(metrics.width + padX * 2);
-      canvas.height = Math.ceil(fontSize + padY * 2);
-
-      ctx2d.fillStyle = 'rgba(18, 20, 24, 0.88)';
-      ctx2d.strokeStyle = colorHex;
-      ctx2d.lineWidth = 4 * dpr;
-      const r = 14 * dpr;
-      ctx2d.beginPath();
-      ctx2d.roundRect(2 * dpr, 2 * dpr, canvas.width - 4 * dpr, canvas.height - 4 * dpr, r);
-      ctx2d.fill();
-      ctx2d.stroke();
-
-      ctx2d.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif`;
-      ctx2d.fillStyle = '#ffffff';
-      ctx2d.textAlign = 'center';
-      ctx2d.textBaseline = 'middle';
-      ctx2d.fillText(text, canvas.width / 2, canvas.height / 2 + 2);
-
-      const texture = new THREE.CanvasTexture(canvas);
-      texture.minFilter = THREE.LinearFilter;
-      const spriteMat = new THREE.SpriteMaterial({
-        map: texture,
-        transparent: true,
-        depthTest: false
-      });
-      const sprite = new THREE.Sprite(spriteMat);
-      const aspect = canvas.width / canvas.height;
-      const spriteH = Math.max(worldScale * 0.065, 0.25);
-      sprite.scale.set(spriteH * aspect, spriteH, 1);
-      return sprite;
+// Apple Pencil은 touch 이벤트(touchType === 'stylus')도 발생시키므로 함께 차단
+['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach((n) => {
+  window.addEventListener(n, (e) => {
+    if (mode !== 'draw' || e.target !== glCanvas) return;
+    for (const t of e.changedTouches) {
+      if (t.touchType === 'stylus') { e.stopPropagation(); e.preventDefault(); return; }
     }
-
-    function addConeHead(group, tipPos, dir, headLen, radius, mat) {
-      const coneGeo = new THREE.ConeGeometry(radius, headLen, 12);
-      const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-      const cone = new THREE.Mesh(coneGeo, mat);
-      cone.quaternion.copy(quat);
-      cone.position.copy(tipPos).addScaledVector(dir, -headLen * 0.5);
-      group.add(cone);
-    }
-
-    function buildStroke3DObject(stroke) {
-      const group = new THREE.Group();
-      group.userData.strokeId = stroke.id;
-
-      const isMarker = stroke.tool === 'marker';
-      const radius = stroke.worldRadius || getWorldTubeRadius(stroke.width, isMarker);
-      stroke.worldRadius = radius;
-
-      const mat = new THREE.MeshBasicMaterial({
-        color: new THREE.Color(stroke.color),
-        transparent: isMarker,
-        opacity: isMarker ? 0.38 : 1.0,
-        depthTest: true
-      });
-
-      const pts = stroke.points3D;
-      if (!pts || pts.length === 0) return group;
-
-      if (stroke.tool === 'pen' || stroke.tool === 'marker') {
-        if (pts.length === 1) {
-          const sphere = new THREE.Mesh(new THREE.SphereGeometry(radius, 10, 10), mat);
-          sphere.position.copy(pts[0]);
-          group.add(sphere);
-        } else {
-          for (let i = 1; i < pts.length; i++) {
-            addSegmentMesh(group, pts[i - 1], pts[i], radius, mat);
-          }
-        }
-      } else if (stroke.tool === 'line' && pts.length >= 2) {
-        addSegmentMesh(group, pts[0], pts[pts.length - 1], radius, mat);
-      } else if (stroke.tool === 'arrow' && pts.length >= 2) {
-        const pStart = pts[0];
-        const pEnd = pts[pts.length - 1];
-        addSegmentMesh(group, pStart, pEnd, radius, mat);
-
-        const dir = new THREE.Vector3().subVectors(pEnd, pStart);
-        const len = dir.length();
-        if (len > radius * 2) {
-          dir.normalize();
-          const headLen = Math.min(len * 0.45, Math.max(radius * 7, modelSizeDiag * 0.025));
-          addConeHead(group, pEnd, dir, headLen, headLen * 0.42, mat);
-        }
-      } else if (stroke.tool === 'dimension' && pts.length >= 2) {
-        const pStart = pts[0];
-        const pEnd = pts[pts.length - 1];
-        addSegmentMesh(group, pStart, pEnd, radius, mat);
-
-        const dir = new THREE.Vector3().subVectors(pEnd, pStart);
-        const len = dir.length();
-        if (len > radius * 2) {
-          dir.normalize();
-          const headLen = Math.min(len * 0.35, Math.max(radius * 6, modelSizeDiag * 0.02));
-          const headRadius = headLen * 0.38;
-
-          addConeHead(group, pEnd, dir, headLen, headRadius, mat);
-          addConeHead(group, pStart, dir.clone().negate(), headLen, headRadius, mat);
-
-          const upVec = new THREE.Vector3(0, 1, 0);
-          let perp = new THREE.Vector3().crossVectors(dir, upVec);
-          if (perp.lengthSq() < 0.001) {
-            perp = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(1, 0, 0));
-          }
-          perp.normalize();
-          const tickHalf = headLen * 1.1;
-          addSegmentMesh(group, pStart.clone().addScaledVector(perp, -tickHalf), pStart.clone().addScaledVector(perp, tickHalf), radius * 0.85, mat);
-          addSegmentMesh(group, pEnd.clone().addScaledVector(perp, -tickHalf), pEnd.clone().addScaledVector(perp, tickHalf), radius * 0.85, mat);
-
-          const labelStr = stroke.dimText || `${Math.round(len * 1000)}`;
-          const midPt = new THREE.Vector3().addVectors(pStart, pEnd).multiplyScalar(0.5);
-          midPt.y += Math.max(radius * 5, modelSizeDiag * 0.025);
-          const sprite = createDimensionLabelSprite(labelStr, stroke.color, modelSizeDiag);
-          sprite.position.copy(midPt);
-          group.add(sprite);
-        }
-      } else if (stroke.tool === 'rect' && pts.length >= 2) {
-        const p0 = pts[0];
-        const p2 = pts[pts.length - 1];
-        const diag = new THREE.Vector3().subVectors(p2, p0);
-
-        let p1, p3;
-        if (Math.abs(diag.y) < 0.02) {
-          p1 = new THREE.Vector3(p2.x, p0.y, p0.z);
-          p3 = new THREE.Vector3(p0.x, p0.y, p2.z);
-        } else {
-          const camRight = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0).normalize();
-          const rightProj = camRight.clone().multiplyScalar(diag.dot(camRight));
-          const upProj = diag.clone().sub(rightProj);
-          p1 = p0.clone().add(rightProj);
-          p3 = p0.clone().add(upProj);
-        }
-
-        addSegmentMesh(group, p0, p1, radius, mat);
-        addSegmentMesh(group, p1, p2, radius, mat);
-        addSegmentMesh(group, p2, p3, radius, mat);
-        addSegmentMesh(group, p3, p0, radius, mat);
-      }
-
-      return group;
-    }
-
-    function addSegmentMesh(group, pA, pB, radius, material) {
-      const diff = new THREE.Vector3().subVectors(pB, pA);
-      const dist = diff.length();
-      if (dist < 0.0001) return;
-
-      const cylGeo = new THREE.CylinderGeometry(radius, radius, dist, 8, 1);
-      const cyl = new THREE.Mesh(cylGeo, material);
-      cyl.position.copy(pA).addScaledVector(diff, 0.5);
-      cyl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), diff.clone().normalize());
-      group.add(cyl);
-
-      const joint = new THREE.Mesh(new THREE.SphereGeometry(radius, 8, 8), material);
-      joint.position.copy(pB);
-      group.add(joint);
-    }
-
-    function rebuildAll3DMarkups() {
-      while (markupGroup.children.length > 0) {
-        markupGroup.remove(markupGroup.children[0]);
-      }
-      for (const s of strokes3D) {
-        s.meshGroup = buildStroke3DObject(s);
-        markupGroup.add(s.meshGroup);
-      }
-      if (activeStrokeData) {
-        activeStrokeData.meshGroup = buildStroke3DObject(activeStrokeData);
-        markupGroup.add(activeStrokeData.meshGroup);
-      }
-    }
-
-    function clearAll3DStrokes(saveUndo = true) {
-      if (saveUndo && strokes3D.length > 0) {
-        redoStack3D.push(strokes3D.map(s => ({ ...s, points3D: s.points3D.map(p => p.clone()) })));
-      }
-      strokes3D = [];
-      activeStrokeData = null;
-      rebuildAll3DMarkups();
-    }
-
-    function undoLastStroke() {
-      if (redoStack3D.length === 0) return;
-      strokes3D = redoStack3D.pop();
-      rebuildAll3DMarkups();
-      showToast('실행 취소되었습니다');
-    }
-
-    function erase3DStrokeAtScreen(clientX, clientY) {
-      if (strokes3D.length === 0) return;
-      const rect = glCanvas.getBoundingClientRect();
-      pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-      pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(pointerNDC, camera);
-
-      const hits = raycaster.intersectObjects(markupGroup.children, true);
-      let hitStrokeId = null;
-
-      if (hits.length > 0) {
-        let obj = hits[0].object;
-        while (obj && !obj.userData.strokeId) {
-          obj = obj.parent;
-        }
-        if (obj && obj.userData.strokeId) {
-          hitStrokeId = obj.userData.strokeId;
-        }
-      }
-
-      if (!hitStrokeId) {
-        const projVec = new THREE.Vector3();
-        let bestDist = 24;
-        for (const s of strokes3D) {
-          for (const pt of s.points3D) {
-            projVec.copy(pt).project(camera);
-            const sx = (projVec.x * 0.5 + 0.5) * rect.width + rect.left;
-            const sy = (-projVec.y * 0.5 + 0.5) * rect.height + rect.top;
-            const d = Math.hypot(sx - clientX, sy - clientY);
-            if (d < bestDist) {
-              bestDist = d;
-              hitStrokeId = s.id;
-            }
-          }
-        }
-      }
-
-      if (hitStrokeId) {
-        if (!erasedInCurrentDrag) {
-          redoStack3D.push(strokes3D.map(s => ({ ...s, points3D: s.points3D.map(p => p.clone()) })));
-          if (redoStack3D.length > 30) redoStack3D.shift();
-          erasedInCurrentDrag = true;
-        }
-        strokes3D = strokes3D.filter(s => s.id !== hitStrokeId);
-        rebuildAll3DMarkups();
-      }
-    }
-
-    // ==========================================
-    // 6. 필기 모드 중 손가락 터치 -> OrbitControls(3D 뷰 회전/이동/줌) 전달
-    // ==========================================
-    function forwardTouchToOrbitControls(e) {
-      if (currentMode !== 'draw' || !allowFingerViewInDraw) return;
-      if (isDrawing) return;
-
-      for (let i = 0; i < e.touches.length; i++) {
-        if (e.touches[i].touchType === 'stylus') return;
-      }
-
-      controls.enabled = true;
-      const clonedEvent = new TouchEvent(e.type, {
-        touches: e.touches,
-        targetTouches: e.targetTouches,
-        changedTouches: e.changedTouches,
-        bubbles: true,
-        cancelable: true
-      });
-      glCanvas.dispatchEvent(clonedEvent);
-    }
-
-    ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach((evtName) => {
-      inputOverlay.addEventListener(evtName, (e) => {
-        if (currentMode === 'draw') {
-          e.preventDefault();
-          forwardTouchToOrbitControls(e);
-        }
-      }, { passive: false });
-    });
-
-    // ==========================================
-    // 7. Apple Pencil 전용 포인터 입력 (더블탭 로직 일절 없음)
-    // ==========================================
-    function selectTool(toolName) {
-      currentTool = toolName;
-      document.querySelectorAll('#leftThumbDock [data-tool]').forEach((b) => {
-        b.classList.toggle('active', b.dataset.tool === toolName);
-      });
-    }
-
-    // 치수선 입력 모달 처리
-    let pendingDimensionStroke = null;
-    const dimModal = document.getElementById('dimModal');
-    const dimTextInput = document.getElementById('dimTextInput');
-
-    function openDimensionModal(stroke) {
-      pendingDimensionStroke = stroke;
-      const p0 = stroke.points3D[0];
-      const p1 = stroke.points3D[stroke.points3D.length - 1];
-      const autoMm = Math.round(p0.distanceTo(p1) * 1000);
-      dimTextInput.value = String(autoMm);
-      dimModal.classList.add('open');
-      setTimeout(() => {
-        dimTextInput.focus();
-        dimTextInput.select();
-      }, 60);
-    }
-
-    document.getElementById('confirmDimBtn').addEventListener('click', () => {
-      if (pendingDimensionStroke) {
-        const val = dimTextInput.value.trim();
-        pendingDimensionStroke.dimText = val || pendingDimensionStroke.dimText;
-        rebuildAll3DMarkups();
-      }
-      pendingDimensionStroke = null;
-      dimModal.classList.remove('open');
-    });
-
-    document.getElementById('cancelDimBtn').addEventListener('click', () => {
-      pendingDimensionStroke = null;
-      dimModal.classList.remove('open');
-    });
-
-    dimTextInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        document.getElementById('confirmDimBtn').click();
-      }
-    });
-
-    inputOverlay.addEventListener('pointerdown', (e) => {
-      if (currentMode !== 'draw') return;
-      if (e.pointerType !== 'pen') return;
-
-      e.preventDefault();
-      controls.enabled = false;
-
-      isDrawing = true;
-      activePointerId = e.pointerId;
-
-      if (currentTool === 'eraser') {
-        isErasingDrag = true;
-        erasedInCurrentDrag = false;
-        erase3DStrokeAtScreen(e.clientX, e.clientY);
-        return;
-      }
-
-      redoStack3D.push(strokes3D.map(s => ({ ...s, points3D: s.points3D.map(p => p.clone()) })));
-      if (redoStack3D.length > 30) redoStack3D.shift();
-
-      const hit = screenTo3DPoint(e.clientX, e.clientY);
-
-      if (['line', 'arrow', 'rect', 'dimension'].includes(currentTool)) {
-        if (!hit.onSurface && Math.abs(hit.point.y - modelFloorY) < 0.05) {
-          activeShapePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -hit.point.y);
-        } else {
-          camera.getWorldDirection(camViewDir);
-          activeShapePlane = new THREE.Plane().setFromNormalAndCoplanarPoint(camViewDir.clone().negate(), hit.point);
-        }
-      } else {
-        activeShapePlane = null;
-      }
-
-      activeStrokeData = {
-        id: 'stroke_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-        tool: currentTool,
-        color: currentColor,
-        width: baseLineWidth,
-        worldRadius: getWorldTubeRadius(baseLineWidth, currentTool === 'marker'),
-        points3D: [hit.point],
-        dimText: '',
-        meshGroup: null
-      };
-
-      activeStrokeData.meshGroup = buildStroke3DObject(activeStrokeData);
-      markupGroup.add(activeStrokeData.meshGroup);
-    }, { passive: false });
-
-    inputOverlay.addEventListener('pointermove', (e) => {
-      if (!isDrawing || currentMode !== 'draw') return;
-      if (activePointerId !== null && e.pointerId !== activePointerId) return;
-
-      e.preventDefault();
-
-      if (currentTool === 'eraser' && isErasingDrag) {
-        erase3DStrokeAtScreen(e.clientX, e.clientY);
-        return;
-      }
-
-      if (!activeStrokeData) return;
-
-      const hit = screenTo3DPoint(e.clientX, e.clientY, activeShapePlane);
-      const pts = activeStrokeData.points3D;
-      const lastPt = pts[pts.length - 1];
-
-      if (lastPt && lastPt.distanceTo(hit.point) < activeStrokeData.worldRadius * 0.35) {
-        return;
-      }
-
-      if (['line', 'arrow', 'rect', 'dimension'].includes(activeStrokeData.tool)) {
-        if (pts.length === 1) {
-          pts.push(hit.point);
-        } else {
-          pts[1] = hit.point;
-        }
-        if (activeStrokeData.tool === 'dimension' && pts.length >= 2) {
-          activeStrokeData.dimText = `${Math.round(pts[0].distanceTo(pts[1]) * 1000)}`;
-        }
-      } else {
-        pts.push(hit.point);
-      }
-
-      if (activeStrokeData.meshGroup) {
-        markupGroup.remove(activeStrokeData.meshGroup);
-      }
-      activeStrokeData.meshGroup = buildStroke3DObject(activeStrokeData);
-      markupGroup.add(activeStrokeData.meshGroup);
-    }, { passive: false });
-
-    function finishStroke(e) {
-      if (!isDrawing) return;
-      if (e && e.pointerId !== undefined && activePointerId !== null && e.pointerId !== activePointerId) {
-        return;
-      }
-
-      const completedStroke = activeStrokeData;
-      if (completedStroke) {
-        strokes3D.push(completedStroke);
-        activeStrokeData = null;
-      }
-
-      isDrawing = false;
-      isErasingDrag = false;
-      erasedInCurrentDrag = false;
-      activePointerId = null;
-      activeShapePlane = null;
-      rebuildAll3DMarkups();
-
-      if (completedStroke && completedStroke.tool === 'dimension' && completedStroke.points3D.length >= 2) {
-        openDimensionModal(completedStroke);
-      }
-    }
-
-    inputOverlay.addEventListener('pointerup', finishStroke);
-    inputOverlay.addEventListener('pointercancel', finishStroke);
-    inputOverlay.addEventListener('pointerleave', finishStroke);
-    window.addEventListener('pointerup', finishStroke);
-    window.addEventListener('pointercancel', finishStroke);
-
-    // ==========================================
-    // 8. UI 컨트롤 및 모드 전환 바인딩
-    // ==========================================
-    const modeOrbitBtn = document.getElementById('modeOrbit');
-    const modeDrawBtn = document.getElementById('modeDraw');
-    const viewToolbar = document.getElementById('viewToolbar');
-    const drawSubToolbar = document.getElementById('drawSubToolbar');
-    const leftThumbDock = document.getElementById('leftThumbDock');
-
-    function setMode(mode) {
-      finishStroke();
-      currentMode = mode;
-      if (mode === 'orbit') {
-        modeOrbitBtn.classList.add('active');
-        modeDrawBtn.classList.remove('active');
-        inputOverlay.classList.remove('active-draw');
-        viewToolbar.classList.remove('hidden');
-        drawSubToolbar.classList.add('hidden');
-        leftThumbDock.classList.add('hidden');
-        controls.enabled = true;
-      } else {
-        modeDrawBtn.classList.add('active');
-        modeOrbitBtn.classList.remove('active');
-        inputOverlay.classList.add('active-draw');
-        drawSubToolbar.classList.remove('hidden');
-        leftThumbDock.classList.remove('hidden');
-        viewToolbar.classList.add('hidden');
-        controls.enabled = allowFingerViewInDraw;
-        showToast('좌측 엄지 바에서 도구 전환 · 손가락으로 3D 회전/이동');
-      }
-    }
-
-    modeOrbitBtn.addEventListener('click', () => setMode('orbit'));
-    modeDrawBtn.addEventListener('click', () => setMode('draw'));
-
-    document.querySelectorAll('#viewToolbar [data-view]').forEach((btn) => {
-      btn.addEventListener('click', () => fitCameraToModel(btn.dataset.view));
-    });
-
-    document.getElementById('btnFit').addEventListener('click', () => fitCameraToModel('iso'));
-    document.getElementById('btnSample').addEventListener('click', loadSampleModel);
-
-    document.getElementById('btnWireframe').addEventListener('click', (e) => {
-      wireframeMode = !wireframeMode;
-      e.target.classList.toggle('active', wireframeMode);
-      if (activeModel) {
-        activeModel.traverse((c) => {
-          if (c.isMesh && c.material) {
-            c.material.wireframe = wireframeMode;
-          }
-        });
-      }
-    });
-
-    document.getElementById('btnBgToggle').addEventListener('click', () => {
-      darkBg = !darkBg;
-      scene.background = new THREE.Color(darkBg ? 0x121418 : 0xe5e7eb);
-    });
-
-    document.querySelectorAll('#leftThumbDock [data-tool]').forEach((btn) => {
-      btn.addEventListener('click', () => selectTool(btn.dataset.tool));
-    });
-
-    document.querySelectorAll('.color-dot').forEach((dot) => {
-      dot.addEventListener('click', () => {
-        document.querySelectorAll('.color-dot').forEach(d => d.classList.remove('active'));
-        dot.classList.add('active');
-        currentColor = dot.dataset.color;
-        if (currentTool === 'eraser') {
-          selectTool('pen');
-        }
-      });
-    });
-
-    document.getElementById('strokeWidth').addEventListener('input', (e) => {
-      baseLineWidth = Number(e.target.value);
-    });
-
-    const btnFingerOrbit = document.getElementById('btnFingerOrbit');
-    btnFingerOrbit.addEventListener('click', () => {
-      allowFingerViewInDraw = !allowFingerViewInDraw;
-      btnFingerOrbit.classList.toggle('active', allowFingerViewInDraw);
-      btnFingerOrbit.textContent = allowFingerViewInDraw ? '🖐 손가락 뷰 ON' : '🖐 손가락 뷰 OFF';
-      controls.enabled = allowFingerViewInDraw;
-      showToast(allowFingerViewInDraw ? '손가락 3D 회전/이동 허용' : '손가락 3D 회전 잠금');
-    });
-
-    document.getElementById('btnUndo').addEventListener('click', undoLastStroke);
-
-    document.getElementById('btnClear').addEventListener('click', () => {
-      if (strokes3D.length === 0) return;
-      clearAll3DStrokes(true);
-      showToast('3D 필기 마크업이 전체 삭제되었습니다');
-    });
-
-    document.getElementById('btnSnapshot').addEventListener('click', () => {
-      renderer.render(scene, camera);
-      const link = document.createElement('a');
-      const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-      link.download = `3D-CAD-Markup-${ts}.png`;
-      link.href = glCanvas.toDataURL('image/png');
-      link.click();
-      showToast('3D 도면 + 입체 필기 스냅샷이 저장되었습니다');
-    });
-
-    window.addEventListener('resize', () => {
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
-    });
-
-    function animate() {
-      requestAnimationFrame(animate);
-      controls.update();
-      renderer.render(scene, camera);
-    }
-
-    loadSampleModel();
-    animate();
-  </script>
+  }, { capture: true, passive: false });
+});
+
+function cancelStroke() {
+  if (cur) { markupGroup.remove(cur.group); disposeObj(cur.group); cur = null; }
+  isDrawing = false; activeId = null; shapePlane = null;
+}
+function finishStroke(e) {
+  if (!isDrawing) return;
+  if (e && e.pointerId !== activeId) return;
+  isDrawing = false; activeId = null; shapePlane = null;
+  const s = cur; cur = null;
+  if (!s) return;
+  if (!isFree(s.tool) && s.points3D.length < 2) { markupGroup.remove(s.group); disposeObj(s.group); return; }
+  if (isFree(s.tool)) {
+    markupGroup.remove(s.group);
+    s.group = mergeFreehand(s.group, s.mat); // draw call 수천 → 1
+    markupGroup.add(s.group);
+  }
+  strokes3D.push(s);
+  pushCmd({ type: 'add', s });
+  if (s.tool === 'dimension') openDimModal(s);
+}
+window.addEventListener('pointerup', finishStroke);
+window.addEventListener('pointercancel', finishStroke);
+
+// ---------- UI ----------
+const modeOrbitBtn = $('modeOrbit'), modeDrawBtn = $('modeDraw');
+const viewToolbar = $('viewToolbar'), drawSub = $('drawSubToolbar'), dock = $('leftThumbDock');
+
+function setMode(m) {
+  cancelStroke();
+  mode = m;
+  const draw = m === 'draw';
+  modeOrbitBtn.classList.toggle('active', !draw);
+  modeDrawBtn.classList.toggle('active', draw);
+  viewToolbar.classList.toggle('hidden', draw);
+  drawSub.classList.toggle('hidden', !draw);
+  dock.classList.toggle('hidden', !draw);
+  controls.enabled = draw ? fingerView : true;
+  if (draw) toast('펜슬로 필기 · 손가락으로 3D 회전/이동');
+}
+modeOrbitBtn.addEventListener('click', () => setMode('orbit'));
+modeDrawBtn.addEventListener('click', () => setMode('draw'));
+
+function selectTool(t) {
+  tool = t;
+  document.querySelectorAll('#leftThumbDock [data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === t));
+}
+document.querySelectorAll('#leftThumbDock [data-tool]').forEach((b) => b.addEventListener('click', () => selectTool(b.dataset.tool)));
+document.querySelectorAll('#viewToolbar [data-view]').forEach((b) => b.addEventListener('click', () => fitCamera(b.dataset.view)));
+$('btnFit').addEventListener('click', () => fitCamera('iso'));
+$('btnSample').addEventListener('click', loadSampleModel);
+
+$('btnWireframe').addEventListener('click', (e) => {
+  wire = !wire;
+  e.currentTarget.classList.toggle('active', wire);
+  if (activeModel) activeModel.traverse((c) => {
+    if (c.isMesh && c.material) (Array.isArray(c.material) ? c.material : [c.material]).forEach((m) => { m.wireframe = wire; });
+  });
+});
+$('btnBgToggle').addEventListener('click', () => {
+  darkBg = !darkBg;
+  scene.background = new THREE.Color(darkBg ? 0x121418 : 0xe5e7eb);
+});
+document.querySelectorAll('.dot').forEach((d) => d.addEventListener('click', () => {
+  document.querySelectorAll('.dot').forEach((x) => x.classList.remove('active'));
+  d.classList.add('active');
+  color = d.dataset.color;
+  if (tool === 'eraser') selectTool('pen');
+}));
+$('strokeWidth').addEventListener('input', (e) => { lineW = Number(e.target.value); });
+
+const fingerBtn = $('btnFingerOrbit');
+fingerBtn.addEventListener('click', () => {
+  fingerView = !fingerView;
+  fingerBtn.classList.toggle('active', fingerView);
+  fingerBtn.textContent = fingerView ? '🖐 손가락 뷰 ON' : '🖐 손가락 뷰 OFF';
+  controls.enabled = fingerView;
+  toast(fingerView ? '손가락 3D 회전/이동 허용' : '손가락 3D 회전 잠금');
+});
+$('btnUndo').addEventListener('click', undo);
+$('btnClear').addEventListener('click', clearAll);
+
+$('btnSnapshot').addEventListener('click', () => {
+  renderer.render(scene, camera);
+  const a = document.createElement('a');
+  a.download = '3D-CAD-Markup-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.png';
+  a.href = glCanvas.toDataURL('image/png');
+  a.click();
+  toast('스냅샷 저장');
+});
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+(function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+})();
+loadSampleModel();
+</script>
 </body>
 </html>
