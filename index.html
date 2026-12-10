@@ -588,7 +588,9 @@ window.addEventListener('pointermove', (e) => {
       addSeg(cur.group, last, p, r, cur.mat); // 새 구간만 추가
     }
   } else {
-    pts[1] = screenTo3D(e.clientX, e.clientY, shapePlane).point;
+    // 끝점도 모델 표면에 먼저 붙이고, 표면에 닿지 않을 때만 시작점 평면을 쓴다
+    const eh = screenTo3D(e.clientX, e.clientY);
+    pts[1] = eh.onSurface ? eh.point : screenTo3D(e.clientX, e.clientY, shapePlane).point;
     markupGroup.remove(cur.group);
     disposeObj(cur.group);
     cur.group = buildShape(cur);
