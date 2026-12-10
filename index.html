@@ -83,6 +83,7 @@ input[type=range]{width:72px;accent-color:var(--ac)}
   <button class="tb" data-tool="line">╱ 직선</button>
   <button class="tb" data-tool="arrow">↗ 화살표</button>
   <button class="tb" data-tool="rect">▭ 사각형</button>
+  <button class="tb" data-tool="labelmove">↕ 라벨 이동</button>
   <div class="sep"></div>
   <button class="tb" data-tool="eraser">🧹 획 지우개</button>
   <button class="tb" id="btnUndo">↩ 취소</button>
@@ -108,6 +109,7 @@ input[type=range]{width:72px;accent-color:var(--ac)}
   <div class="vr"></div>
   <div class="sl"><span id="widthLabel">굵기</span><input type="range" id="strokeWidth" min="1" max="20" value="3" /></div>
   <div class="vr"></div>
+  <button class="btn" id="btnLabelStyle">🏷 라벨: 글자</button>
   <button class="btn active" id="btnSnap">🧲 스냅 ON</button>
   <button class="btn active" id="btnFingerOrbit">🖐 손가락 뷰 ON</button>
   <button class="btn btn-danger" id="btnClear">전체 지움</button>
@@ -405,6 +407,42 @@ function makeLabel(text, colorHex, worldScale) {
   return sp;
 }
 
+// 라벨 스타일: 'text'(글자만, 테두리 강조) | 'box'(기존 박스)
+let labelStyle = 'text', moving = null;
+function makeLabel2(text, colorHex, worldScale) {
+  const box = labelStyle === 'box';
+  const cv = document.createElement('canvas'), k = 2, fs = (box ? 36 : 32) * k;
+  const c = cv.getContext('2d');
+  const font = `700 ${fs}px -apple-system, BlinkMacSystemFont, sans-serif`;
+  c.font = font;
+  const px = (box ? 24 : 12) * k, py = (box ? 14 : 8) * k;
+  cv.width = Math.ceil(c.measureText(text).width + px * 2);
+  cv.height = Math.ceil(fs + py * 2);
+  if (box) {
+    c.fillStyle = 'rgba(18,20,24,.88)';
+    c.strokeStyle = colorHex;
+    c.lineWidth = 4 * k;
+    c.beginPath();
+    if (c.roundRect) c.roundRect(2 * k, 2 * k, cv.width - 4 * k, cv.height - 4 * k, 14 * k);
+    else c.rect(2 * k, 2 * k, cv.width - 4 * k, cv.height - 4 * k);
+    c.fill(); c.stroke();
+  }
+  c.font = font; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+  if (!box) {
+    c.lineWidth = 8 * k;
+    c.strokeStyle = 'rgba(18,20,24,.95)';
+    c.strokeText(text, cv.width / 2, cv.height / 2 + 2);
+  }
+  c.fillStyle = box ? '#fff' : colorHex;
+  c.fillText(text, cv.width / 2, cv.height / 2 + 2);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.minFilter = THREE.LinearFilter;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+  const h = Math.max(worldScale * 0.065, 0.25) * (box ? 1 : 0.8);
+  sp.scale.set(h * cv.width / cv.height, h, 1);
+  return sp;
+}
+
 // 직선/화살표/사각형/치수선: 점이 2개뿐이라 매번 새로 만들어도 가볍다
 function buildShape(s) {
   const g = new THREE.Group();
@@ -434,9 +472,11 @@ function buildShape(s) {
       const th = hl * 1.1;
       for (const p of [a, b]) addSeg(g, p.clone().addScaledVector(perp, -th), p.clone().addScaledVector(perp, th), r * 0.85, mat);
       const label = s.manual && s.dimText ? s.dimText : String(autoDim(s));
-      const sp = makeLabel(label, s.color, modelSizeDiag);
-      sp.position.copy(a).add(b).multiplyScalar(0.5);
-      sp.position.y += Math.max(r * 5, modelSizeDiag * 0.025);
+      const sp = makeLabel2(label, s.color, modelSizeDiag);
+      const mid = a.clone().add(b).multiplyScalar(0.5);
+      if (!s.labelOffV) s.labelOffV = new THREE.Vector3(0, Math.max(r * 5, modelSizeDiag * 0.025), 0);
+      sp.position.copy(mid).add(s.labelOffV);
+      s.label = sp; s.labelBase = mid;
       g.add(sp);
     }
   } else if (s.tool === 'rect') {
@@ -611,6 +651,10 @@ function undo() {
   const c = undoStack.pop();
   if (!c) return;
   if (c.type === 'add') removeStroke(c.s);
+  else if (c.type === 'labelmove') {
+    c.s.labelOffV.copy(c.from);
+    if (c.s.label) c.s.label.position.copy(c.s.labelBase).add(c.s.labelOffV);
+  }
   else c.list.forEach((s) => { strokes3D.push(s); markupGroup.add(s.group); });
   toast('실행 취소');
 }
@@ -692,6 +736,25 @@ window.addEventListener('pointerdown', (e) => {
   isDrawing = true; activeId = e.pointerId;
   try { glCanvas.setPointerCapture(e.pointerId); } catch (_) {}
   if (tool === 'eraser') { eraseCmd = null; eraseAt(e.clientX, e.clientY); return; }
+  if (tool === 'labelmove') {
+    const labels = strokes3D.filter((s) => s.label).map((s) => s.label);
+    const rc = glCanvas.getBoundingClientRect();
+    ndc.set(((e.clientX - rc.left) / rc.width) * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+    const hs = raycaster.intersectObjects(labels, false);
+    let pick = hs.length ? strokes3D.find((s) => s.label === hs[0].object) : null;
+    if (!pick) {
+      let best = 48; const pv = new THREE.Vector3();
+      for (const s of strokes3D) if (s.label) {
+        pv.copy(s.label.position).project(camera);
+        const d = Math.hypot((pv.x * 0.5 + 0.5) * rc.width + rc.left - e.clientX, (-pv.y * 0.5 + 0.5) * rc.height + rc.top - e.clientY);
+        if (d < best) { best = d; pick = s; }
+      }
+    }
+    if (pick) moving = { s: pick, from: pick.labelOffV.clone(), lx: e.clientX, ly: e.clientY };
+    else toast('치수 라벨 위에서 눌러 끌어 주세요');
+    return;
+  }
 
   const hit = screenTo3D(e.clientX, e.clientY);
   if (!isFree(tool)) {
@@ -719,6 +782,18 @@ window.addEventListener('pointermove', (e) => {
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
   const list = evs.length ? evs : [e];
   if (tool === 'eraser') { list.forEach((ev) => eraseAt(ev.clientX, ev.clientY)); return; }
+  if (tool === 'labelmove') {
+    if (!moving || !moving.s.label) return;
+    const dx = e.clientX - moving.lx, dy = e.clientY - moving.ly;
+    moving.lx = e.clientX; moving.ly = e.clientY;
+    const d = camera.position.distanceTo(moving.s.label.position);
+    const wpp = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * d / glCanvas.clientHeight;
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0);
+    const up = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1);
+    moving.s.labelOffV.addScaledVector(right, dx * wpp).addScaledVector(up, -dy * wpp);
+    moving.s.label.position.copy(moving.s.labelBase).add(moving.s.labelOffV);
+    return;
+  }
   if (!cur) return;
   const pts = cur.points3D, r = cur.worldRadius;
   if (isFree(cur.tool)) {
@@ -751,6 +826,7 @@ window.addEventListener('pointermove', (e) => {
 
 function cancelStroke() {
   snapMarker.visible = false;
+  moving = null;
   if (cur) { markupGroup.remove(cur.group); disposeObj(cur.group); cur = null; }
   isDrawing = false; activeId = null; shapePlane = null;
 }
@@ -760,6 +836,10 @@ function finishStroke(e) {
   isDrawing = false; activeId = null; shapePlane = null;
   const s = cur; cur = null;
   snapMarker.visible = false;
+  if (moving) {
+    if (!moving.s.labelOffV.equals(moving.from)) pushCmd({ type: 'labelmove', s: moving.s, from: moving.from });
+    moving = null;
+  }
   if (!s) return;
   if (!isFree(s.tool) && s.points3D.length < 2) { markupGroup.remove(s.group); disposeObj(s.group); return; }
   if (isFree(s.tool)) {
@@ -859,6 +939,11 @@ fingerBtn.addEventListener('click', () => {
   fingerBtn.textContent = fingerView ? '🖐 손가락 뷰 ON' : '🖐 손가락 뷰 OFF';
   controls.enabled = fingerView;
   toast(fingerView ? '손가락 3D 회전/이동 허용' : '손가락 3D 회전 잠금');
+});
+$('btnLabelStyle').addEventListener('click', (e) => {
+  labelStyle = labelStyle === 'text' ? 'box' : 'text';
+  e.currentTarget.textContent = labelStyle === 'text' ? '🏷 라벨: 글자' : '🏷 라벨: 박스';
+  for (const s of strokes3D) if (s.tool === 'dimension') refreshStroke(s);
 });
 $('btnSnap').addEventListener('click', (e) => {
   snapOn = !snapOn;
