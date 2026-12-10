@@ -128,6 +128,7 @@ input[type=range]{width:72px;accent-color:var(--ac)}
     <h3>📏 치수 텍스트 입력</h3>
     <p>자동 측정값(mm)을 그대로 쓰거나 직접 입력하세요. 값이 이상하면 상단의 모델 단위를 확인하세요.</p>
     <input type="text" id="dimTextInput" class="dim-input" placeholder="예: 2200" />
+    <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;color:#d1d5db;margin:-6px 0 14px"><input type="checkbox" id="calibChk" checked style="margin-top:3px" /><span>이 실제 길이(mm)로 모델 축척 보정 — 다른 치수도 같은 기준으로 자동 계산됩니다. 해제하면 이 라벨의 글자만 바뀝니다.</span></label>
     <div style="display:flex;justify-content:flex-end;gap:8px">
       <button class="btn" id="cancelDimBtn">취소</button>
       <button class="btn btn-primary" id="confirmDimBtn">적용</button>
@@ -228,12 +229,28 @@ function loadSampleModel() {
 const unitSel = $('unitSel');
 function setUnit(u, silent) {
   mmPerUnit = UNITS[u] || 1000;
+  const co = unitSel.querySelector('option[value=custom]');
+  if (co) co.remove();
   unitSel.value = u;
   for (const s of strokes3D) if (s.tool === 'dimension' && !s.manual) refreshStroke(s);
   if (!silent) toast('모델 단위: ' + u + ' (치수는 mm로 표시)');
 }
-unitSel.addEventListener('change', () => setUnit(unitSel.value));
-const autoDim = (s) => Math.round(s.points3D[0].distanceTo(s.points3D[s.points3D.length - 1]) * mmPerUnit);
+unitSel.addEventListener('change', () => { if (unitSel.value !== 'custom') setUnit(unitSel.value); });
+const dimLen = (s) => s.points3D[0].distanceTo(s.points3D[s.points3D.length - 1]);
+// 작은 값(3, 4 처럼 정수로 뭉개지던 값)은 소수점까지 표시
+const autoDim = (s) => {
+  const v = dimLen(s) * mmPerUnit;
+  return String(v >= 100 ? Math.round(v) : v >= 10 ? Math.round(v * 10) / 10 : Math.round(v * 100) / 100);
+};
+// 실제 길이를 입력해 모델 축척을 보정: 1 모델 단위 = mm
+function applyScale(mm) {
+  mmPerUnit = mm;
+  let o = unitSel.querySelector('option[value=custom]');
+  if (!o) { o = document.createElement('option'); o.value = 'custom'; unitSel.appendChild(o); }
+  o.textContent = '보정 (1단위=' + Math.round(mm * 100) / 100 + 'mm)';
+  unitSel.value = 'custom';
+  for (const s of strokes3D) if (s.tool === 'dimension' && !s.manual) refreshStroke(s);
+}
 
 // ---------- 파일 로드 ----------
 $('modelInput').addEventListener('change', (e) => {
@@ -533,7 +550,15 @@ function openDimModal(s) {
 $('confirmDimBtn').addEventListener('click', () => {
   if (pendingDim) {
     const v = dimInput.value.trim();
-    if (v && v !== String(autoDim(pendingDim))) { pendingDim.dimText = v; pendingDim.manual = true; refreshStroke(pendingDim); }
+    if (v && v !== autoDim(pendingDim)) {
+      const num = parseFloat(v.replace(/,/g, ''));
+      if ($('calibChk').checked && num > 0 && dimLen(pendingDim) > 1e-9) {
+        applyScale(num / dimLen(pendingDim));
+        toast('입력한 길이를 기준으로 모델 축척을 보정했습니다');
+      } else {
+        pendingDim.dimText = v; pendingDim.manual = true; refreshStroke(pendingDim);
+      }
+    }
   }
   pendingDim = null;
   dimModal.classList.remove('open');
