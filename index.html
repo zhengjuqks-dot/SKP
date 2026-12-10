@@ -103,8 +103,10 @@ input[type=range]{width:72px;accent-color:var(--ac)}
   <div class="dot" data-color="#34c759" style="background:#34c759"></div>
   <div class="dot" data-color="#38bdf8" style="background:#38bdf8"></div>
   <div class="dot" data-color="#ffffff" style="background:#ffffff"></div>
+  <span id="customDots" style="display:contents"></span>
+  <label class="dot" title="색상 직접 지정" style="background:conic-gradient(red,yellow,lime,aqua,blue,magenta,red);position:relative;overflow:hidden"><input type="color" id="customColor" value="#ff8800" style="position:absolute;inset:-8px;width:60px;height:60px;opacity:0;cursor:pointer" /></label>
   <div class="vr"></div>
-  <div class="sl"><span>굵기</span><input type="range" id="strokeWidth" min="1" max="20" value="3" /></div>
+  <div class="sl"><span id="widthLabel">굵기</span><input type="range" id="strokeWidth" min="1" max="20" value="3" /></div>
   <div class="vr"></div>
   <button class="btn active" id="btnFingerOrbit">🖐 손가락 뷰 ON</button>
   <button class="btn btn-danger" id="btnClear">전체 지움</button>
@@ -559,8 +561,9 @@ window.addEventListener('pointerdown', (e) => {
     if (!hit.onSurface && Math.abs(hit.point.y - modelFloorY) < 0.05) shapePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -hit.point.y);
     else { camera.getWorldDirection(viewDir); shapePlane = new THREE.Plane().setFromNormalAndCoplanarPoint(viewDir.clone().negate(), hit.point); }
   }
-  cur = { id: 's' + Date.now() + Math.random().toString(36).slice(2, 6), tool, color, width: lineW,
-          worldRadius: tubeRadius(lineW, tool === 'marker'), points3D: [hit.point], dimText: '', manual: false };
+  const curW = tool === 'dimension' ? dimW : lineW;
+  cur = { id: 's' + Date.now() + Math.random().toString(36).slice(2, 6), tool, color, width: curW,
+          worldRadius: tubeRadius(curW, tool === 'marker'), points3D: [hit.point], dimText: '', manual: false };
   cur.mat = newMat(cur);
   cur.group = new THREE.Group();
   cur.group.userData.strokeId = cur.id;
@@ -647,6 +650,8 @@ modeDrawBtn.addEventListener('click', () => setMode('draw'));
 
 function selectTool(t) {
   tool = t;
+  $('strokeWidth').value = t === 'dimension' ? dimW : lineW;
+  $('widthLabel').textContent = t === 'dimension' ? '치수 굵기' : '굵기';
   document.querySelectorAll('#leftThumbDock [data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === t));
 }
 document.querySelectorAll('#leftThumbDock [data-tool]').forEach((b) => b.addEventListener('click', () => selectTool(b.dataset.tool)));
@@ -665,13 +670,42 @@ $('btnBgToggle').addEventListener('click', () => {
   darkBg = !darkBg;
   scene.background = new THREE.Color(darkBg ? 0x121418 : 0xe5e7eb);
 });
-document.querySelectorAll('.dot').forEach((d) => d.addEventListener('click', () => {
-  document.querySelectorAll('.dot').forEach((x) => x.classList.remove('active'));
+function pickSwatch(d) {
+  document.querySelectorAll('.dot[data-color]').forEach((x) => x.classList.remove('active'));
   d.classList.add('active');
   color = d.dataset.color;
   if (tool === 'eraser') selectTool('pen');
-}));
-$('strokeWidth').addEventListener('input', (e) => { lineW = Number(e.target.value); });
+}
+document.querySelectorAll('.dot[data-color]').forEach((d) => d.addEventListener('click', () => pickSwatch(d)));
+
+// 색상 직접 지정: 고르는 동안 즉시 적용, 닫으면 팔레트에 저장(최대 6개)
+const customColor = $('customColor'), customDots = $('customDots');
+customColor.addEventListener('input', () => {
+  color = customColor.value;
+  document.querySelectorAll('.dot[data-color]').forEach((x) => x.classList.remove('active'));
+  if (tool === 'eraser') selectTool('pen');
+});
+customColor.addEventListener('change', () => {
+  const c = customColor.value;
+  let d = [...document.querySelectorAll('.dot[data-color]')].find((x) => x.dataset.color === c);
+  if (!d) {
+    d = document.createElement('div');
+    d.className = 'dot';
+    d.dataset.color = c;
+    d.style.background = c;
+    d.addEventListener('click', () => pickSwatch(d));
+    customDots.appendChild(d);
+    if (customDots.children.length > 6) customDots.firstChild.remove();
+  }
+  pickSwatch(d);
+});
+
+// 치수선은 일반 필기와 별도의 굵기를 가진다
+let dimW = 3;
+$('strokeWidth').addEventListener('input', (e) => {
+  const v = Number(e.target.value);
+  if (tool === 'dimension') dimW = v; else lineW = v;
+});
 
 const fingerBtn = $('btnFingerOrbit');
 fingerBtn.addEventListener('click', () => {
