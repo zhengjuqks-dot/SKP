@@ -108,6 +108,7 @@ input[type=range]{width:72px;accent-color:var(--ac)}
   <div class="vr"></div>
   <div class="sl"><span id="widthLabel">굵기</span><input type="range" id="strokeWidth" min="1" max="20" value="3" /></div>
   <div class="vr"></div>
+  <button class="btn active" id="btnSnap">🧲 스냅 ON</button>
   <button class="btn active" id="btnFingerOrbit">🖐 손가락 뷰 ON</button>
   <button class="btn btn-danger" id="btnClear">전체 지움</button>
 </div>
@@ -221,6 +222,7 @@ function loadSampleModel() {
   scene.add(g);
   updateModelMetrics();
   setUnit('m', true);
+  buildSnapData();
   fitCamera();
   toast('기본 샘플 모델 (단위: m)');
 }
@@ -272,6 +274,7 @@ $('modelInput').addEventListener('change', (e) => {
     scene.add(obj);
     updateModelMetrics();
     setUnit(unit, true);
+    buildSnapData();
     fitCamera();
     done();
     toast('로드 완료: ' + f.name + ' · 단위 ' + unit + ' 가정 (상단에서 변경)');
@@ -474,6 +477,116 @@ function mergeFreehand(g, mat) {
   return out;
 }
 
+// ---------- 스냅 (모서리/꼭짓점 자석) ----------
+let snapOn = true, snapSegs = null;
+const _vp = new THREE.Matrix4();
+const snapMarker = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 12),
+  new THREE.MeshBasicMaterial({ color: 0x22d3ee, depthTest: false, transparent: true, opacity: 0.9 }));
+snapMarker.renderOrder = 999;
+snapMarker.visible = false;
+scene.add(snapMarker);
+function showSnap(p, kind) {
+  snapMarker.visible = true;
+  snapMarker.position.copy(p);
+  snapMarker.scale.setScalar(camera.position.distanceTo(p) * 0.012);
+  snapMarker.material.color.set(kind === 'v' ? 0x22d3ee : 0xfacc15);
+}
+
+// 모델의 뚜렷한 모서리(25° 이상 꺾이는 선)를 월드 좌표 선분으로 미리 뽑아 둔다
+function buildSnapData() {
+  snapSegs = null;
+  if (!activeModel) return;
+  activeModel.updateMatrixWorld(true);
+  const arr = [], v = new THREE.Vector3();
+  let skipped = false;
+  activeModel.traverse((m) => {
+    if (!m.isMesh || !m.geometry || !m.geometry.attributes.position) return;
+    if (m.geometry.attributes.position.count > 150000 || arr.length > 2400000) { skipped = true; return; }
+    try {
+      const eg = new THREE.EdgesGeometry(m.geometry, 25), p = eg.attributes.position;
+      for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); arr.push(v.x, v.y, v.z); }
+      eg.dispose();
+    } catch (_) { skipped = true; }
+  });
+  snapSegs = arr.length ? new Float32Array(arr) : null;
+  if (skipped) toast('모델이 커서 일부 모서리는 스냅에서 제외되었습니다');
+}
+
+function closestOnSegToRay(ray, A, B) {
+  const d = ray.direction, w0 = A.clone().sub(ray.origin), u = B.clone().sub(A);
+  const a = u.dot(u), b = u.dot(d), dd = u.dot(w0), e = d.dot(w0), den = a - b * b;
+  let s = den > 1e-9 ? (b * e - dd) / den : 0;
+  s = Math.max(0, Math.min(1, s));
+  return A.clone().addScaledVector(u, s);
+}
+function visibleFromCam(P) {
+  const dir = P.clone().sub(camera.position), dist = dir.length();
+  dir.normalize();
+  raycaster.set(camera.position, dir);
+  const h = raycaster.intersectObject(activeModel, true);
+  return !(h.length && h[0].distance < dist - Math.max(1e-3, modelSizeDiag * 0.004));
+}
+
+// 펜 위치 근처의 꼭짓점(우선) → 모서리 위 점 순으로, 카메라에서 보이는 것만 스냅
+function snapPoint(cx, cy) {
+  if (!snapOn || !snapSegs || !activeModel) return null;
+  const rc = glCanvas.getBoundingClientRect(), W = rc.width, H = rc.height;
+  const px = cx - rc.left, py = cy - rc.top;
+  camera.updateMatrixWorld();
+  _vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  const e = _vp.elements, S = snapSegs, n = S.length / 6, VR = 28, ER = 16;
+  const A = [0, 0], B = [0, 0], verts = [], edges = [];
+  const proj = (x, y, z, o) => {
+    const w = e[3] * x + e[7] * y + e[11] * z + e[15];
+    if (w <= 0) return false;
+    o[0] = ((e[0] * x + e[4] * y + e[8] * z + e[12]) / w * 0.5 + 0.5) * W;
+    o[1] = (-(e[1] * x + e[5] * y + e[9] * z + e[13]) / w * 0.5 + 0.5) * H;
+    return true;
+  };
+  for (let i = 0; i < n; i++) {
+    const o = i * 6;
+    if (!proj(S[o], S[o + 1], S[o + 2], A) || !proj(S[o + 3], S[o + 4], S[o + 5], B)) continue;
+    if (px < Math.min(A[0], B[0]) - VR || px > Math.max(A[0], B[0]) + VR ||
+        py < Math.min(A[1], B[1]) - VR || py > Math.max(A[1], B[1]) + VR) continue;
+    const da = Math.hypot(A[0] - px, A[1] - py), db = Math.hypot(B[0] - px, B[1] - py);
+    if (verts.length < 2000) {
+      if (da < VR) verts.push({ d: da, x: S[o], y: S[o + 1], z: S[o + 2] });
+      if (db < VR) verts.push({ d: db, x: S[o + 3], y: S[o + 4], z: S[o + 5] });
+    }
+    const dx = B[0] - A[0], dy = B[1] - A[1], L2 = dx * dx + dy * dy;
+    if (L2 > 1e-6 && edges.length < 2000) {
+      const t = Math.max(0, Math.min(1, ((px - A[0]) * dx + (py - A[1]) * dy) / L2));
+      const d = Math.hypot(A[0] + t * dx - px, A[1] + t * dy - py);
+      if (d < ER) edges.push({ d, o });
+    }
+  }
+  if (!verts.length && !edges.length) return null;
+  verts.sort((p, q) => p.d - q.d);
+  edges.sort((p, q) => p.d - q.d);
+  for (let i = 0; i < Math.min(verts.length, 6); i++) {
+    const P = new THREE.Vector3(verts[i].x, verts[i].y, verts[i].z);
+    if (visibleFromCam(P)) return { point: P, kind: 'v' };
+  }
+  ndc.set((px / W) * 2 - 1, -(py / H) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const ray = raycaster.ray.clone();
+  for (let i = 0; i < Math.min(edges.length, 6); i++) {
+    const o = edges[i].o;
+    const P = closestOnSegToRay(ray, new THREE.Vector3(S[o], S[o + 1], S[o + 2]), new THREE.Vector3(S[o + 3], S[o + 4], S[o + 5]));
+    if (visibleFromCam(P)) return { point: P, kind: 'e' };
+  }
+  return null;
+}
+
+// 도형 도구의 끝점: 스냅 → 모델 표면 → 시작점 평면 순
+function shapePoint(cx, cy) {
+  const sn = snapPoint(cx, cy);
+  if (sn) { showSnap(sn.point, sn.kind); return sn.point; }
+  snapMarker.visible = false;
+  const h = screenTo3D(cx, cy);
+  return h.onSurface ? h.point : screenTo3D(cx, cy, shapePlane).point;
+}
+
 // ---------- 스트로크 저장 / 실행 취소 ----------
 let strokes3D = [], undoStack = [];
 let cur = null, isDrawing = false, activeId = null, shapePlane = null, eraseCmd = null;
@@ -581,6 +694,10 @@ window.addEventListener('pointerdown', (e) => {
   if (tool === 'eraser') { eraseCmd = null; eraseAt(e.clientX, e.clientY); return; }
 
   const hit = screenTo3D(e.clientX, e.clientY);
+  if (!isFree(tool)) {
+    const sn = snapPoint(e.clientX, e.clientY);
+    if (sn) { hit.point = sn.point; hit.onSurface = true; showSnap(sn.point, sn.kind); }
+  }
   shapePlane = null;
   if (!isFree(tool)) {
     if (!hit.onSurface && Math.abs(hit.point.y - modelFloorY) < 0.05) shapePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -hit.point.y);
@@ -614,8 +731,7 @@ window.addEventListener('pointermove', (e) => {
     }
   } else {
     // 끝점도 모델 표면에 먼저 붙이고, 표면에 닿지 않을 때만 시작점 평면을 쓴다
-    const eh = screenTo3D(e.clientX, e.clientY);
-    pts[1] = eh.onSurface ? eh.point : screenTo3D(e.clientX, e.clientY, shapePlane).point;
+    pts[1] = shapePoint(e.clientX, e.clientY);
     markupGroup.remove(cur.group);
     disposeObj(cur.group);
     cur.group = buildShape(cur);
@@ -634,6 +750,7 @@ window.addEventListener('pointermove', (e) => {
 });
 
 function cancelStroke() {
+  snapMarker.visible = false;
   if (cur) { markupGroup.remove(cur.group); disposeObj(cur.group); cur = null; }
   isDrawing = false; activeId = null; shapePlane = null;
 }
@@ -642,6 +759,7 @@ function finishStroke(e) {
   if (e && e.pointerId !== activeId) return;
   isDrawing = false; activeId = null; shapePlane = null;
   const s = cur; cur = null;
+  snapMarker.visible = false;
   if (!s) return;
   if (!isFree(s.tool) && s.points3D.length < 2) { markupGroup.remove(s.group); disposeObj(s.group); return; }
   if (isFree(s.tool)) {
@@ -741,6 +859,13 @@ fingerBtn.addEventListener('click', () => {
   fingerBtn.textContent = fingerView ? '🖐 손가락 뷰 ON' : '🖐 손가락 뷰 OFF';
   controls.enabled = fingerView;
   toast(fingerView ? '손가락 3D 회전/이동 허용' : '손가락 3D 회전 잠금');
+});
+$('btnSnap').addEventListener('click', (e) => {
+  snapOn = !snapOn;
+  e.currentTarget.classList.toggle('active', snapOn);
+  e.currentTarget.textContent = snapOn ? '🧲 스냅 ON' : '🧲 스냅 OFF';
+  if (!snapOn) snapMarker.visible = false;
+  toast(snapOn ? '모서리/꼭짓점 스냅 켜짐' : '스냅 꺼짐');
 });
 $('btnUndo').addEventListener('click', undo);
 $('btnClear').addEventListener('click', clearAll);
