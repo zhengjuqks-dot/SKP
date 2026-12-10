@@ -59,6 +59,7 @@ input[type=range]{width:72px;accent-color:var(--ac)}
     <label class="btn btn-primary" for="modelInput">📂 모델 열기</label>
     <input type="file" id="modelInput" style="display:none" />
     <button class="btn" id="btnSample">샘플</button>
+    <button class="btn" id="btnRecalib" title="다음에 그리는 치수선으로 실제 길이를 다시 입력해 보정">📐 재보정</button>
     <select id="unitSel" title="모델 단위 (치수 자동 계산 기준)">
       <option value="m">단위 m</option><option value="cm">단위 cm</option><option value="mm">단위 mm</option><option value="in">단위 inch</option><option value="ft">단위 ft</option>
     </select>
@@ -129,7 +130,7 @@ input[type=range]{width:72px;accent-color:var(--ac)}
 <div class="mb" id="dimModal">
   <div class="mc">
     <h3>📏 치수 텍스트 입력</h3>
-    <p>자동 측정값(mm)을 그대로 쓰거나 직접 입력하세요. 값이 이상하면 상단의 모델 단위를 확인하세요.</p>
+    <p>처음 한 번만 보정하면 이후 치수는 이 기준으로 자동 표시되고 입력창은 다시 뜨지 않습니다. 실제 길이(mm)를 입력하세요. 다시 하려면 상단의 📐 재보정을 누르세요.</p>
     <input type="text" id="dimTextInput" class="dim-input" placeholder="예: 2200" />
     <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;color:#d1d5db;margin:-6px 0 14px"><input type="checkbox" id="calibChk" checked style="margin-top:3px" /><span>이 실제 길이(mm)로 모델 축척 보정 — 다른 치수도 같은 기준으로 자동 계산됩니다. 해제하면 이 라벨의 글자만 바뀝니다.</span></label>
     <div style="display:flex;justify-content:flex-end;gap:8px">
@@ -224,6 +225,7 @@ function loadSampleModel() {
   scene.add(g);
   updateModelMetrics();
   setUnit('m', true);
+  needCalib = true;
   buildSnapData();
   fitCamera();
   toast('기본 샘플 모델 (단위: m)');
@@ -276,6 +278,7 @@ $('modelInput').addEventListener('change', (e) => {
     scene.add(obj);
     updateModelMetrics();
     setUnit(unit, true);
+    needCalib = true;
     buildSnapData();
     fitCamera();
     done();
@@ -408,7 +411,7 @@ function makeLabel(text, colorHex, worldScale) {
 }
 
 // 라벨 스타일: 'text'(글자만, 테두리 강조) | 'box'(기존 박스)
-let labelStyle = 'text', moving = null;
+let labelStyle = 'text', moving = null, needCalib = true;
 function makeLabel2(text, colorHex, worldScale) {
   const box = labelStyle === 'box';
   const cv = document.createElement('canvas'), k = 2, fs = (box ? 36 : 32) * k;
@@ -700,6 +703,7 @@ let pendingDim = null;
 const dimModal = $('dimModal'), dimInput = $('dimTextInput');
 function openDimModal(s) {
   pendingDim = s;
+  needCalib = false; // 보정은 한 번만 묻는다
   dimInput.value = String(autoDim(s));
   dimModal.classList.add('open');
   setTimeout(() => { dimInput.focus(); dimInput.select(); }, 60);
@@ -849,7 +853,7 @@ function finishStroke(e) {
   }
   strokes3D.push(s);
   pushCmd({ type: 'add', s });
-  if (s.tool === 'dimension') openDimModal(s);
+  if (s.tool === 'dimension' && needCalib) openDimModal(s);
 }
 window.addEventListener('pointerup', finishStroke);
 window.addEventListener('pointercancel', finishStroke);
@@ -939,6 +943,10 @@ fingerBtn.addEventListener('click', () => {
   fingerBtn.textContent = fingerView ? '🖐 손가락 뷰 ON' : '🖐 손가락 뷰 OFF';
   controls.enabled = fingerView;
   toast(fingerView ? '손가락 3D 회전/이동 허용' : '손가락 3D 회전 잠금');
+});
+$('btnRecalib').addEventListener('click', () => {
+  needCalib = true;
+  toast('다음에 그리는 치수선으로 보정합니다 (치수선 도구로 기준 길이를 그려 주세요)');
 });
 $('btnLabelStyle').addEventListener('click', (e) => {
   labelStyle = labelStyle === 'text' ? 'box' : 'text';
