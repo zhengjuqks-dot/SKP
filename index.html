@@ -110,6 +110,7 @@ input[type=range]{width:72px;accent-color:var(--ac)}
   <div class="vr"></div>
   <div class="sl"><span id="widthLabel">굵기</span><input type="range" id="strokeWidth" min="1" max="20" value="3" /></div>
   <div class="vr"></div>
+  <div class="sl"><span>라벨 크기</span><input type="range" id="labelSize" min="0.5" max="3" step="0.1" value="1" /></div>
   <button class="btn" id="btnLabelStyle">🏷 라벨: 글자</button>
   <button class="btn active" id="btnSnap">🧲 스냅 ON</button>
   <button class="btn active" id="btnFingerOrbit">🖐 손가락 뷰 ON</button>
@@ -411,7 +412,7 @@ function makeLabel(text, colorHex, worldScale) {
 }
 
 // 라벨 스타일: 'text'(글자만, 테두리 강조) | 'box'(기존 박스)
-let labelStyle = 'text', moving = null, needCalib = true;
+let labelStyle = 'text', moving = null, needCalib = true, labelScale = 1;
 function makeLabel2(text, colorHex, worldScale) {
   const box = labelStyle === 'box';
   const cv = document.createElement('canvas'), k = 2, fs = (box ? 36 : 32) * k;
@@ -441,7 +442,7 @@ function makeLabel2(text, colorHex, worldScale) {
   const tex = new THREE.CanvasTexture(cv);
   tex.minFilter = THREE.LinearFilter;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
-  const h = Math.max(worldScale * 0.065, 0.25) * (box ? 1 : 0.8);
+  const h = Math.max(worldScale * 0.065, 0.25) * (box ? 1 : 0.8) * labelScale;
   sp.scale.set(h * cv.width / cv.height, h, 1);
   return sp;
 }
@@ -943,6 +944,11 @@ fingerBtn.addEventListener('click', () => {
   fingerBtn.textContent = fingerView ? '🖐 손가락 뷰 ON' : '🖐 손가락 뷰 OFF';
   controls.enabled = fingerView;
   toast(fingerView ? '손가락 3D 회전/이동 허용' : '손가락 3D 회전 잠금');
+});
+$('labelSize').addEventListener('input', (e) => {
+  const v = Number(e.target.value), f = v / labelScale;
+  labelScale = v;
+  for (const s of strokes3D) if (s.label) s.label.scale.set(s.label.scale.x * f, s.label.scale.y * f, 1);
 });
 $('btnRecalib').addEventListener('click', () => {
   needCalib = true;
